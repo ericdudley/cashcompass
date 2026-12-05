@@ -12,12 +12,13 @@ from src.repository.budget import BudgetRepository
 from src.repository.annual_income import AnnualIncomeRepository
 from src.repository.category import CategoryRepository
 from src.repository.transaction import TransactionRepository
+from src.repository.category_training import CategoryTrainingRepository
 from src.services.account import AccountService
 from src.services.annual_income import AnnualIncomeService
 from src.services.backup import BackupService
 from src.services.budget import BudgetService
 from src.services.category import CategoryService
-from src.services.category_recommendation import build_category_recommendation_service
+from src.services.category_recommendation import CategoryRecommendationService
 from src.services.flow import FlowService
 from src.services.reconciliation import ReconciliationService
 from src.services.transaction import TransactionService
@@ -90,12 +91,11 @@ flow_svc = FlowService(income_svc, txn_svc)
 budget_svc = BudgetService(txn_svc, cat_svc, budget_repo)
 backup_svc = BackupService(db, acct_repo, cat_repo, txn_repo, income_repo, budget_repo)
 reconciliation_svc = ReconciliationService(acct_repo, txn_repo, txn_svc)
-category_recommendation_svc = build_category_recommendation_service()
+category_recommendation_svc = CategoryRecommendationService(CategoryTrainingRepository(DB_PATH).snapshot)
+app.on_event("startup")(category_recommendation_svc.start)
+app.on_event("shutdown")(category_recommendation_svc.stop)
 
-logger.info(
-    "Anthropic category recommendations: %s",
-    "enabled" if category_recommendation_svc.is_enabled else "disabled",
-)
+logger.info("Local category recommendations: train at startup and nightly at 03:00 local time")
 
 # Register routes
 accounts_routes.register(rt, acct_svc)
@@ -106,8 +106,9 @@ reconciliation_routes.register(rt, reconciliation_svc)
 categories_routes.register(rt, cat_svc)
 transactions_routes.register(rt, txn_svc, acct_svc, cat_svc, category_recommendation_svc)
 dashboard_routes.register(rt, acct_svc, cat_svc, txn_svc)
-settings_routes.register(rt, acct_svc, cat_svc, txn_svc, income_svc, backup_svc, budget_svc, DEV_MODE)
-dev_routes.register(rt, db, DEV_MODE)
+settings_routes.register(rt, acct_svc, cat_svc, txn_svc, income_svc, backup_svc, budget_svc, DEV_MODE,
+                         category_recommendation_svc)
+dev_routes.register(rt, db, DEV_MODE, category_recommendation_svc)
 
 
 @rt("/", methods=["GET"])
