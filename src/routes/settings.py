@@ -17,7 +17,8 @@ from src.components.layout import page_layout
 
 def register(rt, acct_svc: AccountService, cat_svc: CategoryService,
              txn_svc: TransactionService, income_svc: AnnualIncomeService,
-             backup_svc: BackupService, budget_svc: BudgetService, dev_mode: bool):
+             backup_svc: BackupService, budget_svc: BudgetService, dev_mode: bool,
+             category_recommendation_svc=None):
 
     @rt("/settings", methods=["GET"])
     def get(req: Request):
@@ -53,6 +54,8 @@ def register(rt, acct_svc: AccountService, cat_svc: CategoryService,
         except Exception as exc:
             return RedirectResponse(f"/settings?error={quote_plus(f'backup restore failed: {exc}')}", status_code=303)
 
+        if category_recommendation_svc is not None:
+            category_recommendation_svc.rebuild()
         return RedirectResponse("/settings?imported=backup", status_code=303)
 
     @rt("/settings/export/backup", methods=["GET"])
@@ -73,7 +76,7 @@ def register(rt, acct_svc: AccountService, cat_svc: CategoryService,
         )
 
     @rt("/settings/reset-database", methods=["POST"])
-    def post_reset():
+    async def post_reset():
         if not dev_mode:
             return StarletteResponse("not available", status_code=403)
 
@@ -95,4 +98,6 @@ def register(rt, acct_svc: AccountService, cat_svc: CategoryService,
         for a in accts:
             acct_svc.delete(a.id)
 
+        if category_recommendation_svc is not None:
+            category_recommendation_svc.rebuild()
         return RedirectResponse("/settings?reset=1", status_code=303)

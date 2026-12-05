@@ -120,7 +120,7 @@ def transaction_category_recommendation_panel(
     content = []
     if recommendation.has_recommendation:
         content.extend([
-            Span("AI:", cls="text-xs font-semibold uppercase tracking-wide cc-subtle"),
+            Span("Suggested:", cls="text-xs font-semibold uppercase tracking-wide cc-subtle"),
             Span(recommendation.category_label, cls="text-sm font-medium text-base-content", data_testid="transaction-category-label"),
             Button(
                 "Use",
@@ -153,7 +153,7 @@ def _recommendation_request_attrs(trigger: str, ai_enabled: bool) -> dict:
         "hx_post": "/partials/transactions/recommend-category",
         "hx_target": "#transaction-category-recommendation",
         "hx_swap": "outerHTML",
-        "hx_include": "#transaction-form input[name='date'], #transaction-form input[name='label'], #transaction-form input[name='amount'], #transaction-form select[name='amount_mode'], #transaction-form select[name='category_id']",
+        "hx_include": "#transaction-form input[name='date'], #transaction-form input[name='label'], #transaction-form input[name='amount'], #transaction-form select[name='amount_mode'], #transaction-form select[name='category_id'], #transaction-form select[name='account_id']",
         "hx_trigger": trigger,
     }
 
@@ -240,7 +240,8 @@ def transaction_form(accounts: list[Account], categories: list[Category],
             Div(
                 Label("Account", cls="label-text"),
                 Select(*acct_options, name="account_id", required=True,
-                       cls="select select-bordered w-full"),
+                       cls="select select-bordered w-full",
+                       **_recommendation_request_attrs("change", ai_enabled)),
                 cls="flex flex-col gap-1",
             ),
             Div(

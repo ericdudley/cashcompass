@@ -80,7 +80,7 @@ test('category recommendation appears and can be applied', async ({ page }) => {
 
 	await tp.fillCreateForm({
 		date: currentMonthDate(15),
-		label: 'Neighborhood market',
+		label: 'Weekly shop groceries',
 		amount: '42.00',
 		mode: 'debit',
 	});
@@ -100,7 +100,7 @@ test('user can override recommended category before submitting', async ({ page }
 
 	await tp.fillCreateForm({
 		date: currentMonthDate(16),
-		label: 'Neighborhood market',
+		label: 'Weekly shop groceries',
 		amount: '18.00',
 		mode: 'debit',
 	});
@@ -115,7 +115,25 @@ test('user can override recommended category before submitting', async ({ page }
 	await tp.submitCreate();
 
 	await expect(tp.getRows()).toHaveCount(initialCount + 1);
-	await expect(page.locator('text=Neighborhood market')).toBeVisible();
+	await expect(page.locator('text=Weekly shop groceries')).toBeVisible();
+});
+
+test('changing accounts requests a local suggestion for the selected account', async ({ page, request }) => {
+	const created = await request.post('/accounts', {
+		form: { label: 'Second expenses', account_type: 'expenses' },
+	});
+	expect(created.ok()).toBeTruthy();
+	const tp = new TransactionsPage(page);
+	await tp.goto();
+	await tp.fillCreateForm({ label: 'Weekly shop groceries', amount: '42.00', mode: 'debit' });
+	await expect(tp.getRecommendationApply()).toBeVisible();
+	const accountId = await tp.getCreateAccountSelect().locator('option', { hasText: 'Second expenses' }).getAttribute('value');
+	const response = page.waitForResponse(res =>
+		res.url().includes('/partials/transactions/recommend-category') &&
+		new URLSearchParams(res.request().postData() || '').get('account_id') === accountId);
+	await tp.getCreateAccountSelect().selectOption(accountId!);
+	expect((await response).ok()).toBeTruthy();
+	await expect(tp.getRecommendationApply()).toBeVisible();
 });
 
 test('can create a new transaction', async ({ page }) => {

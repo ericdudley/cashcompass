@@ -1,191 +1,189 @@
+"""Ephemeral local inference and application-owned training lifecycle."""
 from __future__ import annotations
 
-import json
-import os
-import logging
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Callable, Optional
+from datetime import datetime
+import logging
+from time import perf_counter
+import warnings
 
-from src.models import Category
+import numpy as np
+import pandas as pd
+from sklearn.exceptions import ConvergenceWarning
+from threadpoolctl import threadpool_limits
 
-try:
-    import anthropic
-except ImportError:  # pragma: no cover - exercised only when dependency is absent
-    anthropic = None
+from src.models import Account, Category
+from src.services.category_model import build_pipeline, calendar_date, make_features, time_decay_weights
+from src.utils.dates import local_timezone
 
-
-DEFAULT_ANTHROPIC_MODEL = "claude-haiku-4-5-20251001"
-logger = logging.getLogger("cashcompass.ai")
+logger = logging.getLogger('cashcompass.category_model')
+TRAINING_HOUR = 3
 
 
 @dataclass
 class RecommendationResult:
-    category_id: Optional[int] = None
-    category_label: str = ""
-    rationale: str = ""
+    category_id: int | None = None
+    category_label: str = ''
+    rationale: str = ''
 
     @property
     def has_recommendation(self) -> bool:
         return self.category_id is not None and bool(self.category_label)
 
 
+def training_frame(records):
+    """Apply the notebook's transaction validity rules to a database snapshot."""
+    valid = []
+    for record in records:
+        try:
+            occurred_at = calendar_date(record['occurred_at'])
+        except (ValueError, TypeError, OverflowError):
+            continue
+        amount = record['amount_cents']
+        if isinstance(amount, bool) or not isinstance(amount, int) or not -(2**63) <= amount < 2**63:
+            continue
+        if not isinstance(record['label'], str) or record['account_type'] != 'expenses':
+            continue
+        if not all(isinstance(record[key], str) and record[key] for key in ('account_id', 'category_id')):
+            continue
+        valid.append({**record, 'occurred_at': occurred_at})
+    return pd.DataFrame(valid, columns=[
+        'transaction_id', 'occurred_at', 'label', 'amount_cents', 'account_id', 'account_type', 'category_id'])
+
+
+def train_model(records):
+    rows = training_frame(records)
+    categories = rows.category_id.nunique()
+    if categories < 2:
+        return None, len(rows), categories
+    model = build_pipeline()
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', ConvergenceWarning)
+        model.fit(make_features(rows), rows.category_id,
+                  classifier__sample_weight=time_decay_weights(rows, 150))
+    probabilities = model.predict_proba(make_features(rows.iloc[:1]))
+    if not np.isfinite(probabilities).all() or not np.allclose(probabilities.sum(axis=1), 1):
+        raise ValueError('Invalid model probabilities.')
+    return model, len(rows), categories
+
+
 class CategoryRecommendationService:
-    def __init__(
-        self,
-        api_key: str = "",
-        model: str = DEFAULT_ANTHROPIC_MODEL,
-        client_factory: Optional[Callable[[], object]] = None,
-        mock_response: str = "",
-    ):
-        self.api_key = (api_key or "").strip()
-        self.model = model
-        self.mock_response = (mock_response or "").strip()
-        self._has_custom_client_factory = client_factory is not None
-        self._client_factory = client_factory or self._default_client_factory
+    def __init__(self, snapshot_loader=None, *, trainer=train_model, clock=None):
+        self._snapshot_loader = snapshot_loader or (lambda: [])
+        self._trainer = trainer
+        self._clock = clock or (lambda: datetime.now(local_timezone()))
+        self._model = None
+        self._generation = 0
+        self._fit_lock = asyncio.Lock()
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='category-training')
+        self._tasks = set()
+        self._scheduler = None
+        self._limits = None
+        self._closed = False
+        self._last_nightly_date = None
 
     @property
-    def is_enabled(self) -> bool:
-        if self.mock_response:
-            return True
-        if self._has_custom_client_factory:
-            return True
-        return bool(self.api_key and anthropic is not None)
+    def is_enabled(self):
+        # Keep HTMX anchors active during cold start so an existing form can recover.
+        return True
 
-    def recommend_category(
-        self,
-        date: str,
-        amount_cents: int,
-        label: str,
-        categories: list[Category],
-    ) -> RecommendationResult:
-        normalized_date = (date or "").strip()
-        normalized_label = (label or "").strip()
-        if not normalized_date or not normalized_label or amount_cents == 0 or not categories or not self.is_enabled:
+    @property
+    def is_ready(self):
+        return self._model is not None
+
+    def _spawn(self, coroutine):
+        task = asyncio.create_task(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def start(self):
+        self._limits = threadpool_limits(limits=4)
+        now = self._clock()
+        if now.hour >= TRAINING_HOUR:
+            self._last_nightly_date = now.date()
+        self._spawn(self.retrain())
+        self._scheduler = asyncio.create_task(self._schedule())
+
+    def invalidate(self):
+        self._generation += 1
+        self._model = None
+
+    def rebuild(self):
+        """Call on the application loop after a successful restore or reset."""
+        self.invalidate()
+        return self._spawn(self.retrain())
+
+    async def retrain(self):
+        generation = self._generation
+        async with self._fit_lock:
+            if self._closed or generation != self._generation:
+                return False
+            started = perf_counter()
+            try:
+                def fit():
+                    return self._trainer(self._snapshot_loader())
+                model, row_count, category_count = await asyncio.get_running_loop().run_in_executor(self._executor, fit)
+                if self._closed or generation != self._generation:
+                    return False
+                self._model = model
+                logger.info('Category training status=%s rows=%d categories=%d duration_seconds=%.3f',
+                            'ready' if model is not None else 'insufficient_data',
+                            row_count, category_count, perf_counter() - started)
+                return model is not None
+            except Exception as exc:
+                # Exception messages may include training text; record only the type.
+                logger.error('Category training failed error_type=%s duration_seconds=%.3f',
+                             type(exc).__name__, perf_counter() - started)
+                return False
+
+    async def nightly_tick(self):
+        now = self._clock()
+        if now.hour >= TRAINING_HOUR and self._last_nightly_date != now.date():
+            self._last_nightly_date = now.date()
+            await self.retrain()
+
+    async def _schedule(self):
+        while True:
+            await self.nightly_tick()
+            await asyncio.sleep(30)
+
+    async def stop(self):
+        self._closed = True
+        if self._scheduler is not None:
+            self._scheduler.cancel()
+            await asyncio.gather(self._scheduler, return_exceptions=True)
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        # Cancelling the scheduler cannot stop its running worker thread; join it here.
+        await asyncio.to_thread(self._executor.shutdown, wait=True)
+        if self._limits is not None:
+            self._limits.restore_original_limits()
+        self._model = None
+
+    def recommend_category(self, date: str, amount_cents: int, label: str,
+                           categories: list[Category], account: Account | None = None):
+        model = self._model  # Immutable fitted pipeline for this entire request.
+        if model is None or account is None or account.account_type != 'expenses' or not account.uid:
             return RecommendationResult()
-
-        allowed_categories = {cat.id: cat.label for cat in categories}
-        if self.mock_response:
-            return self._parse_response_text(self.mock_response, allowed_categories)
-
-        client = self._client_factory()
-        if client is None:
+        if not isinstance(label, str) or not label.strip() or isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
             return RecommendationResult()
-
-        amount_dollars = f"{amount_cents / 100:.2f}"
-        prompt_payload = {
-            "date": normalized_date,
-            "amount_cents": amount_cents,
-            "amount_dollars": amount_dollars,
-            "description": normalized_label,
-            "allowed_categories": [
-                {"id": cat.id, "label": cat.label}
-                for cat in categories
-            ],
-        }
-
-        system_prompt = (
-            "You recommend one category for a personal finance transaction. "
-            "Use only the categories provided. "
-            "Return strict JSON with keys category_id and rationale. "
-            "If no category is a good match, return {\"category_id\": null, \"rationale\": \"\"}."
-        )
-
+        if amount_cents == 0 or not -(2**63) <= amount_cents < 2**63:
+            return RecommendationResult()
         try:
-            message = client.messages.create(
-                model=self.model,
-                max_tokens=120,
-                temperature=0,
-                system=system_prompt,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": json.dumps(prompt_payload),
-                    }
-                ],
-            )
-        except Exception:
-            logger.exception("Anthropic category recommendation request failed")
+            occurred_at = calendar_date(date)
+        except (ValueError, TypeError, OverflowError):
             return RecommendationResult()
-
-        raw_text = self._extract_text(message)
-        logger.info("Anthropic raw category recommendation response: %s", raw_text)
-        result = self._parse_response_text(raw_text, allowed_categories)
-        if result.has_recommendation:
-            logger.info(
-                "Anthropic category recommendation matched category_id=%s label=%s",
-                result.category_id,
-                result.category_label,
-            )
-        else:
-            logger.info("Anthropic category recommendation produced no valid match")
-        return result
-
-    def _default_client_factory(self):
-        if anthropic is None or not self.api_key:
-            return None
-        return anthropic.Anthropic(api_key=self.api_key)
-
-    @staticmethod
-    def _extract_text(message) -> str:
-        parts = []
-        for block in getattr(message, "content", []) or []:
-            text = getattr(block, "text", "")
-            if text:
-                parts.append(text)
-        return "".join(parts).strip()
-
-    @staticmethod
-    def _extract_json_object(raw_text: str) -> str:
-        text = (raw_text or "").strip()
-        start = text.find("{")
-        end = text.rfind("}")
-        if start == -1 or end == -1 or end < start:
-            return ""
-        return text[start:end + 1]
-
-    def _parse_response_text(self, raw_text: str, allowed_categories: dict[int, str]) -> RecommendationResult:
-        raw_json = self._extract_json_object(raw_text)
-        if not raw_json:
-            return RecommendationResult()
-
         try:
-            payload = json.loads(raw_json)
-        except json.JSONDecodeError:
-            return RecommendationResult()
-
-        category_id = None
-        raw_category_id = payload.get("category_id")
-        try:
-            category_id = int(raw_category_id) if raw_category_id is not None else None
-        except (TypeError, ValueError):
-            category_id = None
-
-        if category_id is None or category_id not in allowed_categories:
-            raw_category_label = str(payload.get("category_label") or "").strip()
-            if raw_category_label:
-                normalized_requested = raw_category_label.casefold()
-                for allowed_id, allowed_label in allowed_categories.items():
-                    if allowed_label.casefold() == normalized_requested:
-                        category_id = allowed_id
-                        break
-
-        if category_id is None or category_id not in allowed_categories:
-            logger.info("Anthropic category recommendation payload did not match allowed categories: %s", payload)
-            return RecommendationResult()
-
-        rationale = str(payload.get("rationale") or "").strip()
-        if len(rationale) > 160:
-            rationale = rationale[:157].rstrip() + "..."
-
-        return RecommendationResult(
-            category_id=category_id,
-            category_label=allowed_categories[category_id],
-            rationale=rationale,
-        )
-
-
-def build_category_recommendation_service() -> CategoryRecommendationService:
-    return CategoryRecommendationService(
-        api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
-        mock_response=os.environ.get("CASHCOMPASS_ANTHROPIC_MOCK_RESPONSE", ""),
-    )
+            rows = pd.DataFrame([dict(occurred_at=occurred_at, label=label, amount_cents=amount_cents,
+                                      account_id=account.uid, account_type=account.account_type)])
+            probabilities = model.predict_proba(make_features(rows))[0]
+            allowed = {category.uid: category for category in categories if category.uid}
+            for index in np.argsort(-probabilities, kind='stable'):
+                category = allowed.get(model.classes_[index])
+                if category is not None:
+                    return RecommendationResult(category_id=category.id, category_label=category.label)
+        except Exception as exc:
+            logger.error('Category inference failed error_type=%s', type(exc).__name__)
+        return RecommendationResult()
