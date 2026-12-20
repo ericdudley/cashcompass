@@ -5,7 +5,7 @@
 This repo is a Python/FastHTML modular personal hub.
 
 - Shared platform infrastructure lives under `src/platform/`.
-- Self-contained product modules live under `src/modules/<module_id>/` (currently `finance` and `scratchpad`).
+- Self-contained product modules live under `src/modules/<module_id>/` (currently `finance` and `tasks`).
 - End-to-end coverage lives in `e2e-tests/` and runs through `playwright.pyserver.config.ts`.
 - Python unit tests live in `tests/python/`.
 
@@ -37,15 +37,16 @@ cashcompass/
 │       │   ├── components/
 │       │   ├── utils/format.py
 │       │   └── static/              # Module-scoped CSS/JS mounted at /static/modules/finance
-│       └── scratchpad/              # Single-note scratchpad module (/scratchpad)
+│       └── tasks/                   # Tasks + collapsible Scratchpad module (/tasks)
 │           ├── module.py
 │           ├── models.py
-│           ├── migrations/          # Namespaced SQL migrations (scratchpad:0001-initial)
+│           ├── recurrence.py
+│           ├── migrations/          # Namespaced SQL migrations (tasks:0001-initial)
 │           ├── repository.py
 │           ├── service.py
 │           ├── routes.py
 │           ├── components.py
-│           └── static/              # Module-scoped JS mounted at /static/modules/scratchpad
+│           └── static/              # Module-scoped CSS/JS mounted at /static/modules/tasks
 ├── static/                          # Shared platform assets (app.css, forms.js, hub.js)
 ├── tests/python/                    # Python unittest suite
 ├── e2e-tests/                       # Playwright E2E tests and page objects
@@ -67,7 +68,7 @@ models -> repository -> service -> routes -> components
 
 Modules register with `ModuleRegistry` via a `Module` descriptor (`src/platform/module.py`):
 
-- **Routing**: Every module owns its URL prefix (e.g. `/finance/*`, `/scratchpad`). Hub Home lives at `/`.
+- **Routing**: Every module owns its URL prefix (e.g. `/finance/*`, `/tasks`). Hub Home lives at `/`.
 - **Navigation isolation**: The navbar renders the `Cash Compass / [Active Module ▾]` breadcrumb switcher, only the active module's `nav_items`, and a compact Global Settings link (`/settings`).
 - **Asset isolation**: Module static directories mount at `/static/modules/<module_id>/`. `page_layout` injects a module's `styles` and `scripts` only on pages belonging to that module.
 - **Persistence**: Modules share one SQLite file (`CASHCOMPASS_DB_PATH`). New modules must prefix their table names (e.g. `scratchpad_*`) and set `migration_namespace="<module_id>"` so migration versions never collide in `schema_migrations`. Finance retains `migration_namespace=None` for backwards compatibility with existing databases.
@@ -115,7 +116,7 @@ npx playwright test --config playwright.pyserver.config.ts
 Run one spec:
 
 ```bash
-npx playwright test --config playwright.pyserver.config.ts e2e-tests/scratchpad.spec.ts
+npx playwright test --config playwright.pyserver.config.ts e2e-tests/tasks.spec.ts
 ```
 
 Run one test in isolation:
