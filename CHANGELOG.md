@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.0](https://github.com/ericdudley/cashcompass/compare/v0.10.0...v0.11.0) (2026-12-20)
+
+
+### Features
+
+* Add local model for category prediction ([#23](https://github.com/ericdudley/cashcompass/issues/23)) ([a94996f](https://github.com/ericdudley/cashcompass/commit/a94996fe7cd2b57860f0231d9f5659d7024ec9db))
+* Add transaction date weekday hints and day-step controls ([#25](https://github.com/ericdudley/cashcompass/issues/25)) ([63fdc71](https://github.com/ericdudley/cashcompass/commit/63fdc7152e7332d14101a7da6ba786543809f314))
+* Update README for modular personal hub ([#27](https://github.com/ericdudley/cashcompass/issues/27)) ([9cb7075](https://github.com/ericdudley/cashcompass/commit/9cb70752c32634e14f52013aacd825036824b8e3))
+
 ## [0.10.0](https://github.com/ericdudley/cashcompass/compare/v0.9.0...v0.10.0) (2026-11-02)
 
 
