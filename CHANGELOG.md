@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/ericdudley/cashcompass/compare/v0.11.0...v0.12.0) (2026-12-20)
+
+
+### Features
+
+* Tasks module ([#28](https://github.com/ericdudley/cashcompass/issues/28)) ([e4de7dd](https://github.com/ericdudley/cashcompass/commit/e4de7dd8b7bfcc1529548d36e97d503d29f74f3b))
+
 ## [0.11.0](https://github.com/ericdudley/cashcompass/compare/v0.10.0...v0.11.0) (2026-12-20)
 
 
