@@ -4,7 +4,7 @@ export class CategoriesPage {
 	constructor(private page: Page) {}
 
 	async goto() {
-		await this.page.goto('/categories');
+		await this.page.goto('/finance/categories');
 	}
 
 	async createCategory(label: string) {

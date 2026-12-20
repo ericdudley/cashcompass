@@ -7,9 +7,11 @@ test('dashboard page loads', async ({ page }) => {
 	await expect(page.locator('h1')).toContainText('Dashboard');
 });
 
-test('home redirects to dashboard', async ({ page }) => {
-	await page.goto('/');
-	await expect(page).toHaveURL('/dashboard');
+test('finance root and legacy dashboard redirect to finance dashboard', async ({ page }) => {
+	await page.goto('/finance');
+	await expect(page).toHaveURL('/finance/dashboard');
+	await page.goto('/dashboard');
+	await expect(page).toHaveURL('/finance/dashboard');
 });
 
 test('summary stats are visible', async ({ page }) => {
@@ -133,7 +135,7 @@ test('net worth section is visible', async ({ page }) => {
 test('dashboard nav link is active on dashboard page', async ({ page }) => {
 	const dp = new DashboardPage(page);
 	await dp.goto();
-	const dashLink = page.locator('nav a[href="/dashboard"]').first();
+	const dashLink = page.locator('nav a[href="/finance/dashboard"]').first();
 	await expect(dashLink).toHaveClass(/text-primary/);
 	await expect(dashLink).toHaveClass(/font-semibold/);
 });
@@ -158,7 +160,7 @@ test('category table shows rows when expense transactions exist', async ({ page 
 });
 
 test('expense chart shows hoverable trailing average points and year markers', async ({ page, request }) => {
-	const response = await request.post('/settings/import/backup', {
+	const response = await request.post('/finance/settings/import/backup', {
 		multipart: {
 			file: {
 				name: 'expense-history.json',
@@ -273,7 +275,7 @@ test('expense chart shows hoverable trailing average points and year markers', a
 });
 
 test('dashboard renders imported net worth history as stacked bars', async ({ page, request }) => {
-	const response = await request.post('/settings/import/backup', {
+	const response = await request.post('/finance/settings/import/backup', {
 		multipart: {
 			file: {
 				name: 'backup.json',
@@ -388,7 +390,7 @@ test('long dashboard histories scroll inside charts, not the page', async ({ pag
 		}
 	]);
 
-	const response = await request.post('/settings/import/backup', {
+	const response = await request.post('/finance/settings/import/backup', {
 		multipart: {
 			file: {
 				name: 'long-history.json',

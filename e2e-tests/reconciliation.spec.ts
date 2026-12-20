@@ -10,7 +10,7 @@ function todayIsoDate(): string {
 }
 
 async function exportBackup(request: any) {
-	const response = await request.get('/settings/export/backup');
+	const response = await request.get('/finance/settings/export/backup');
 	expect(response.ok()).toBeTruthy();
 	return response.json();
 }
@@ -23,7 +23,7 @@ async function getAccount(request: any, label: string) {
 }
 
 async function createNetWorthTransaction(request: any, accountLegacyId: number, label: string, amount: string) {
-	const response = await request.post('/transactions?account_type=net_worth', {
+	const response = await request.post('/finance/transactions?account_type=net_worth', {
 		form: {
 			date: todayIsoDate(),
 			label,
@@ -41,7 +41,7 @@ test('accounts page links to reconciliation page', async ({ page }) => {
 	await ap.goto();
 
 	await ap.getReconcileLink().click();
-	await expect(page).toHaveURL('/accounts/reconcile');
+	await expect(page).toHaveURL('/finance/accounts/reconcile');
 	await expect(page.locator('h1')).toContainText('Reconcile Net Worth');
 });
 
@@ -63,7 +63,7 @@ test('reconciliation page shows active net worth accounts with current balances'
 });
 
 test('reconciliation page excludes archived net worth accounts', async ({ page, request }) => {
-	const createResponse = await request.post('/accounts', {
+	const createResponse = await request.post('/finance/accounts', {
 		form: {
 			label: 'Archived Brokerage',
 			account_type: 'net_worth'
@@ -72,7 +72,7 @@ test('reconciliation page excludes archived net worth accounts', async ({ page, 
 	expect(createResponse.ok()).toBeTruthy();
 
 	const archived = await getAccount(request, 'Archived Brokerage');
-	const archiveResponse = await request.put(`/accounts/${archived.legacy_numeric_id}/archive`);
+	const archiveResponse = await request.put(`/finance/accounts/${archived.legacy_numeric_id}/archive`);
 	expect(archiveResponse.ok()).toBeTruthy();
 
 	const rp = new ReconciliationPage(page);

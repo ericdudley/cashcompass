@@ -119,7 +119,7 @@ test('user can override recommended category before submitting', async ({ page }
 });
 
 test('changing accounts requests a local suggestion for the selected account', async ({ page, request }) => {
-	const created = await request.post('/accounts', {
+	const created = await request.post('/finance/accounts', {
 		form: { label: 'Second expenses', account_type: 'expenses' },
 	});
 	expect(created.ok()).toBeTruthy();
@@ -129,7 +129,7 @@ test('changing accounts requests a local suggestion for the selected account', a
 	await expect(tp.getRecommendationApply()).toBeVisible();
 	const accountId = await tp.getCreateAccountSelect().locator('option', { hasText: 'Second expenses' }).getAttribute('value');
 	const response = page.waitForResponse(res =>
-		res.url().includes('/partials/transactions/recommend-category') &&
+		res.url().includes('/finance/partials/transactions/recommend-category') &&
 		new URLSearchParams(res.request().postData() || '').get('account_id') === accountId);
 	await tp.getCreateAccountSelect().selectOption(accountId!);
 	expect((await response).ok()).toBeTruthy();
@@ -273,7 +273,7 @@ test('date step buttons move day by day and update the weekday/relative hint', a
 
 test('transaction list group headers show relative label or short weekday', async ({ page }) => {
 	const tp = new TransactionsPage(page);
-	await page.goto('/transactions?date_preset=all_time');
+	await page.goto('/finance/transactions?date_preset=all_time');
 
 	const now = new Date();
 	const isoForOffset = (offsetDays: number) => {
@@ -336,7 +336,7 @@ test('can edit a transaction', async ({ page }) => {
 
 test('editing a transaction date moves it to the correct date group', async ({ page }) => {
 	const tp = new TransactionsPage(page);
-	await page.goto('/transactions?date_preset=all_time');
+	await page.goto('/finance/transactions?date_preset=all_time');
 
 	const label = 'Weekly shop';
 	const originalDate = currentMonthDate(1);
@@ -456,7 +456,7 @@ function parseCents(text: string): number {
 test('daily total updates after create and delete', async ({ page }) => {
 	const tp = new TransactionsPage(page);
 	// Use all_time preset so the target date is always visible
-	await page.goto('/transactions?date_preset=all_time');
+	await page.goto('/finance/transactions?date_preset=all_time');
 
 	// Pick a fixed date in the current month unlikely to have existing transactions
 	const now = new Date();
@@ -501,7 +501,7 @@ test('daily total updates after create and delete', async ({ page }) => {
 test('URL params restore filters on reload', async ({ page }) => {
 	const tp = new TransactionsPage(page);
 	// Navigate directly with filter params
-	await page.goto('/transactions?date_preset=all_time&account_type=expenses');
+	await page.goto('/finance/transactions?date_preset=all_time&account_type=expenses');
 
 	await expect(tp.getList()).toBeVisible();
 	await expect(tp.getPresetButton('all_time')).toHaveClass(/btn-primary/);
@@ -512,7 +512,7 @@ test('URL params restore filters on reload', async ({ page }) => {
 });
 
 test('transaction create rejects blank labels', async ({ request }) => {
-	const response = await request.post('/transactions', {
+	const response = await request.post('/finance/transactions', {
 		form: {
 			date: currentMonthDate(15),
 			label: '   ',
@@ -529,7 +529,7 @@ test('transaction create rejects blank labels', async ({ request }) => {
 });
 
 test('transaction create rejects zero amounts', async ({ request }) => {
-	const response = await request.post('/transactions', {
+	const response = await request.post('/finance/transactions', {
 		form: {
 			date: currentMonthDate(15),
 			label: 'Zero Amount',
@@ -546,12 +546,12 @@ test('transaction create rejects zero amounts', async ({ request }) => {
 });
 
 test('transaction update rejects invalid dates', async ({ request }) => {
-	const listResponse = await request.get('/transactions?date_preset=all_time');
+	const listResponse = await request.get('/finance/transactions?date_preset=all_time');
 	const html = await listResponse.text();
 	const match = html.match(/id="transaction-(\d+)"/);
 	expect(match).not.toBeNull();
 
-	const response = await request.put(`/transactions/${match![1]}`, {
+	const response = await request.put(`/finance/transactions/${match![1]}`, {
 		form: {
 			date: 'not-a-date',
 			label: 'Still Valid',

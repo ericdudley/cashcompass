@@ -4,11 +4,15 @@ export class SettingsPage {
 	constructor(private page: Page) {}
 
 	async goto() {
+		await this.page.goto('/finance/settings');
+	}
+
+	async gotoGlobal() {
 		await this.page.goto('/settings');
 	}
 
 	getThemeSection(): Locator {
-		return this.page.locator('[data-testid="settings-theme-section"]');
+		return this.page.locator('[data-testid="hub-settings-theme-section"]');
 	}
 
 	getBackupSection(): Locator {
@@ -20,7 +24,7 @@ export class SettingsPage {
 	}
 
 	getThemePicker(): Locator {
-		return this.page.locator('#settings-theme-picker');
+		return this.page.locator('#hub-theme-picker');
 	}
 
 	getSuccessAlert(): Locator {

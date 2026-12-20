@@ -26,7 +26,7 @@ async function holdFirstFilterResponse(page: Page) {
 
 test('rapid category filters keep the latest selection when an older response arrives', async ({ page }) => {
   const tp = new TransactionsPage(page);
-  await page.goto('/transactions?date_preset=all_time');
+  await page.goto('/finance/transactions?date_preset=all_time');
   const held = await holdFirstFilterResponse(page);
   await tp.checkCategoryFilter('Groceries');
   await held.firstStarted;
@@ -41,7 +41,7 @@ test('rapid category filters keep the latest selection when an older response ar
 
 test('rapid date preset and category changes preserve both filters', async ({ page }) => {
   const tp = new TransactionsPage(page);
-  await page.goto('/transactions?date_preset=all_time');
+  await page.goto('/finance/transactions?date_preset=all_time');
   const held = await holdFirstFilterResponse(page);
   await tp.checkCategoryFilter('Groceries');
   await held.firstStarted;
@@ -56,7 +56,7 @@ test('rapid date preset and category changes preserve both filters', async ({ pa
 
 test('pending filter results preserve search text and focus during debounce', async ({ page }) => {
   const tp = new TransactionsPage(page);
-  await page.goto('/transactions?date_preset=all_time');
+  await page.goto('/finance/transactions?date_preset=all_time');
   const held = await holdFirstFilterResponse(page);
   await tp.checkCategoryFilter('Groceries');
   await held.firstStarted;
@@ -72,7 +72,7 @@ test('pending filter results preserve search text and focus during debounce', as
 
 test('combined filters survive reload and browser history', async ({ page }) => {
   const tp = new TransactionsPage(page);
-  await page.goto('/transactions?date_preset=all_time');
+  await page.goto('/finance/transactions?date_preset=all_time');
   await tp.checkCategoryFilter('Groceries');
   await expect(page).toHaveURL(/category_id=1/);
   await tp.checkCategoryFilter('Utilities');
@@ -100,7 +100,7 @@ test('combined filters survive reload and browser history', async ({ page }) => 
 
 test('transaction validation is visible and mutations preserve settled filters', async ({ page, request }) => {
   const tp = new TransactionsPage(page);
-  await page.goto('/transactions?date_preset=all_time&label=Regression&category_id=1');
+  await page.goto('/finance/transactions?date_preset=all_time&label=Regression&category_id=1');
   await expect(page.locator('script[src*="htmx.org"]')).toHaveCount(1);
   await tp.fillCreateForm({ label: 'Regression transaction', amount: '0.00', categoryId: '1' });
   await tp.submitCreate();
@@ -121,7 +121,7 @@ test('transaction validation is visible and mutations preserve settled filters',
   await edit.locator('[name="label"]').fill('   ');
   await tp.saveEditRow(edit);
   await expect(tp.getEditError()).toContainText('label is required');
-  const backup = await (await request.get('/settings/export/backup')).json();
+  const backup = await (await request.get('/finance/settings/export/backup')).json();
   expect(backup.transactions.find((t: any) => t.label === 'Regression transaction').occurred_at).toBe(originalDate);
   await edit.locator('[name="date"]').fill(originalDate);
   await edit.locator('[name="label"]').fill('Regression transaction');

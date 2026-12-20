@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from src.models import AnnualIncome, Transaction, TransactionFilter
-from src.services.flow import FlowService, build_flow_view_model
+from src.modules.finance.models import AnnualIncome, Transaction, TransactionFilter
+from src.modules.finance.services.flow import FlowService, build_flow_view_model
 
 
 def transaction(amount: int, date: str = "2024_06_01", account_type: str = "net_worth") -> Transaction:

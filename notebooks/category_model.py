@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 import pandas as pd
-from src.services.category_model import (
+from src.modules.finance.services.category_model import (
     calendar_date, NUMERIC_FEATURES, FEATURE_COLUMNS, make_features,
     build_pipeline, time_decay_weights,
 )

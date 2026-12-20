@@ -20,7 +20,7 @@ test('annual income page creates, edits, links, and deletes a tax year', async (
 	await expect(card).toContainText('$125,000.00');
 	await expect(card).toContainText('$96,000.00 after listed taxes');
 	await expect(card).toContainText('Backfilled from 2024 returns');
-	await expect(card.locator('a[href="/flow?year=2024"]')).toBeVisible();
+	await expect(card.locator('a[href="/finance/flow?year=2024"]')).toBeVisible();
 
 	await card.locator('button:has-text("Edit")').click();
 	const edit = page.locator('[data-testid="annual-income-edit-form"]');
@@ -34,7 +34,7 @@ test('annual income page creates, edits, links, and deletes a tax year', async (
 });
 
 test('annual income validates duplicates and tax totals', async ({ request }) => {
-	const first = await request.post('/income', {
+	const first = await request.post('/finance/income', {
 		form: {
 			tax_year: '2023',
 			gross_income: '100000.00',
@@ -44,7 +44,7 @@ test('annual income validates duplicates and tax totals', async ({ request }) =>
 	});
 	expect(first.ok()).toBeTruthy();
 
-	const duplicate = await request.post('/income', {
+	const duplicate = await request.post('/finance/income', {
 		form: {
 			tax_year: '2023',
 			gross_income: '110000.00',
@@ -55,7 +55,7 @@ test('annual income validates duplicates and tax totals', async ({ request }) =>
 	expect(duplicate.status()).toBe(400);
 	await expect(duplicate.text()).resolves.toContain('already exists');
 
-	const invalid = await request.post('/income', {
+	const invalid = await request.post('/finance/income', {
 		form: {
 			tax_year: '2022',
 			gross_income: '10000.00',

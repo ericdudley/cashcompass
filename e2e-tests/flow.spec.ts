@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 import { FlowPage } from './pages/flow.page';
 
 async function seededIds(request: any) {
-	const backup = await (await request.get('/settings/export/backup')).json();
+	const backup = await (await request.get('/finance/settings/export/backup')).json();
 	return {
 		expenseAccountId: backup.accounts.find((account: any) => account.label === 'Daily Expenses').legacy_numeric_id,
 		netWorthAccountId: backup.accounts.find((account: any) => account.label === 'Checking').legacy_numeric_id,
@@ -12,7 +12,7 @@ async function seededIds(request: any) {
 }
 
 async function addNetWorthChange(request: any, accountId: number, date: string, amount: string, mode = 'credit') {
-	const response = await request.post('/transactions?account_type=net_worth', {
+	const response = await request.post('/finance/transactions?account_type=net_worth', {
 		form: {
 			date,
 			label: `Flow net worth ${amount}`,
@@ -27,7 +27,7 @@ async function addNetWorthChange(request: any, accountId: number, date: string, 
 }
 
 async function addIncome(request: any, year: number, gross: string, federal: string, state: string) {
-	const response = await request.post('/income', {
+	const response = await request.post('/finance/income', {
 		form: {
 			tax_year: String(year),
 			gross_income: gross,
@@ -39,7 +39,7 @@ async function addIncome(request: any, year: number, gross: string, federal: str
 }
 
 async function addExpense(request: any, accountId: number, categoryId: number, date: string, amount: string, mode = 'debit') {
-	const response = await request.post('/transactions?account_type=expenses', {
+	const response = await request.post('/finance/transactions?account_type=expenses', {
 		form: {
 			date,
 			label: `Flow ${categoryId} ${amount}`,
@@ -112,7 +112,7 @@ test('flow renders annual taxes, expense categories, leftover, and interactive p
 	}
 
 	await page.locator('[data-flow-node-kind="expense"]').filter({ hasText: 'Groceries' }).click();
-	await expect(page).toHaveURL(/\/transactions\?/);
+	await expect(page).toHaveURL(/\/finance\/transactions\?/);
 	await expect(page).toHaveURL(/category_id=1/);
 	await expect(page).toHaveURL(/date_from=2024-01-01/);
 });
@@ -147,7 +147,7 @@ test('flow links to income when the selected year has expenses but no summary', 
 	const flow = new FlowPage(page);
 	await flow.goto(2026);
 	await expect(flow.getEmptyIncome()).toBeVisible();
-	await expect(flow.getEmptyIncome().locator('a[href="/income"]')).toBeVisible();
+	await expect(flow.getEmptyIncome().locator('a[href="/finance/income"]')).toBeVisible();
 });
 
 test('flow includes uncategorized spending and net expense credits', async ({ page, request }) => {
