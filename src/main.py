@@ -6,7 +6,7 @@ from fasthtml.common import *
 from starlette.staticfiles import StaticFiles
 
 from src.modules.finance.module import create_finance_module
-from src.modules.scratchpad.module import create_scratchpad_module
+from src.modules.tasks.module import create_tasks_module
 from src.platform.db import Database
 from src.platform.dev import register_dev_routes
 from src.platform.hub import register_hub_routes
@@ -73,7 +73,7 @@ db = Database(DB_PATH)
 
 # Register hub modules
 registry = ModuleRegistry(hub_name="Cash Compass")
-for module in (create_finance_module(), create_scratchpad_module()):
+for module in (create_finance_module(), create_tasks_module()):
     registry.add(module)
 
 # Mount module static directories before the shared /static mount and FastHTML's catch-all static route

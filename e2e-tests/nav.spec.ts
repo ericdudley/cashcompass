@@ -5,7 +5,7 @@ test('hub home loads with module cards and no finance nav bleed', async ({ page 
 	await expect(page.locator('nav')).toBeVisible();
 	await expect(page.locator('nav a[href="/"]').first()).toContainText('Cash Compass');
 	await expect(page.getByTestId('hub-module-card-finance')).toBeVisible();
-	await expect(page.getByTestId('hub-module-card-scratchpad')).toBeVisible();
+	await expect(page.getByTestId('hub-module-card-tasks')).toBeVisible();
 	await expect(page.getByTestId('module-nav-links')).toHaveCount(0);
 	await expect(page.locator('nav a[href="/finance/accounts"]')).toHaveCount(0);
 });
@@ -54,7 +54,7 @@ test('nav brand link navigates back to hub home', async ({ page }) => {
 	await expect(page.getByTestId('hub-module-grid')).toBeVisible();
 });
 
-test('breadcrumb module switcher jumps between finance, scratchpad, and hub home cleanly', async ({ page }) => {
+test('breadcrumb module switcher jumps between finance, tasks, and hub home cleanly', async ({ page }) => {
 	await page.goto('/');
 	await page.getByTestId('hub-module-card-finance').click();
 	await expect(page).toHaveURL('/finance/dashboard');
@@ -62,10 +62,10 @@ test('breadcrumb module switcher jumps between finance, scratchpad, and hub home
 
 	await page.getByTestId('module-switcher-trigger').click();
 	await expect(page.getByTestId('module-switcher-menu')).toBeVisible();
-	await page.locator('[data-module-link="scratchpad"]').click();
+	await page.locator('[data-module-link="tasks"]').click();
 
-	await expect(page).toHaveURL('/scratchpad');
-	await expect(page.getByTestId('module-switcher-trigger')).toContainText('Scratchpad');
+	await expect(page).toHaveURL('/tasks');
+	await expect(page.getByTestId('module-switcher-trigger')).toContainText('Tasks');
 	await expect(page.getByTestId('module-nav-links')).toHaveCount(0);
 	await expect(page.locator('nav a[href="/finance/accounts"]')).toHaveCount(0);
 
