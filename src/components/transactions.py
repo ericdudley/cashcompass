@@ -8,7 +8,7 @@ from src.components.layout import crud_page_layout
 from src.models import Transaction, Category, Account
 from src.services.category_recommendation import RecommendationResult
 from src.utils.format import cents_display, cents_input
-from src.utils.dates import fmt_date
+from src.utils.dates import date_context_label, fmt_date, fmt_date_with_context
 
 PRESETS = [
     ("this_month", "This Month"),
@@ -175,15 +175,45 @@ def transaction_form(accounts: list[Account], categories: list[Category],
             form_error(),
             Input(type="hidden", name="account_type", value=account_type),
             Div(
-                Label("Date", fr="transaction-date", cls="label-text"),
                 Div(
-                    Input(type="date", id="transaction-date", name="date", value=today, required=True,
-                          cls="input input-bordered w-full",
-                          **_recommendation_request_attrs("change", ai_enabled)),
+                    Label("Date", fr="transaction-date", cls="label-text"),
+                    Span(
+                        date_context_label(today),
+                        id="transaction-date-hint",
+                        data_testid="transaction-date-hint",
+                        cls="text-xs font-medium cc-muted",
+                    ),
+                    cls="flex items-center justify-between gap-2",
+                ),
+                Div(
+                    Div(
+                        Button(
+                            "‹",
+                            type="button",
+                            id="transaction-date-prev",
+                            aria_label="Previous day",
+                            title="Previous day",
+                            cls="btn btn-outline join-item px-3",
+                            data_testid="transaction-date-prev",
+                        ),
+                        Input(type="date", id="transaction-date", name="date", value=today, required=True,
+                              cls="input input-bordered join-item min-w-0 flex-1",
+                              **_recommendation_request_attrs("change", ai_enabled)),
+                        Button(
+                            "›",
+                            type="button",
+                            id="transaction-date-next",
+                            aria_label="Next day",
+                            title="Next day",
+                            cls="btn btn-outline join-item px-3",
+                            data_testid="transaction-date-next",
+                        ),
+                        cls="join flex min-w-0 flex-1",
+                    ),
                     Button("Today", type="button", id="transaction-date-today",
-                           cls="btn btn-outline w-full sm:w-auto",
+                           cls="btn btn-outline shrink-0",
                            data_testid="transaction-date-today"),
-                    cls="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]",
+                    cls="flex items-center gap-2",
                 ),
                 Div(
                     Span(id="transaction-date-notice-text"),
@@ -361,7 +391,7 @@ def transaction_results(groups: list, f, categories: list[Category]):
         group_sections.append(
             Section(
                 Div(
-                    H2(fmt_date(g["date"]), cls="text-xs font-semibold uppercase tracking-widest cc-subtle"),
+                    H2(fmt_date_with_context(g["date"]), cls="text-xs font-semibold uppercase tracking-widest cc-subtle"),
                     Span(cents_display(g["subtotal"]), cls=sub_cls, data_testid="transaction-subtotal"),
                     cls="flex justify-between items-center mb-2",
                 ),

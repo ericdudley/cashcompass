@@ -61,6 +61,32 @@ def fmt_date(yyyy_mm_dd: str) -> str:
         return yyyy_mm_dd
 
 
+def date_context_label(yyyy_mm_dd: str, today: date | None = None) -> str:
+    s = yyyy_mm_dd.replace("_", "-")[:10]
+    try:
+        target = datetime.strptime(s, "%Y-%m-%d").date()
+    except Exception:
+        return ""
+
+    ref = today if today is not None else local_today()
+    diff_days = (target - ref).days
+    if diff_days == 0:
+        return "Today"
+    if diff_days == -1:
+        return "Yesterday"
+    if diff_days == 1:
+        return "Tomorrow"
+    return target.strftime("%a")
+
+
+def fmt_date_with_context(yyyy_mm_dd: str, today: date | None = None) -> str:
+    formatted = fmt_date(yyyy_mm_dd)
+    ctx = date_context_label(yyyy_mm_dd, today=today)
+    if not ctx:
+        return formatted
+    return f"{ctx} · {formatted}"
+
+
 def parse_date(s: str, timezone_str: str = "") -> tuple[str, str]:
     s = s.strip()
     if len(s) < 10:
