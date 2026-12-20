@@ -1,0 +1,4 @@
+# Optional evaluation tools; share the application model dependencies.
+-r requirements.txt
+jupyterlab>=4.2,<5
+nbclient>=0.10,<1

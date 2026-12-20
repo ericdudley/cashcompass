@@ -19,7 +19,7 @@ from src.components.layout import page_layout
 from src.utils.dates import preset_to_dates, local_today
 from src.utils.format import parse_cents, validate_cents
 
-logger = logging.getLogger("cashcompass.ai")
+logger = logging.getLogger("cashcompass.category_model")
 
 
 def _parse_filter(query_params, form_data=None) -> TransactionFilter:
@@ -262,25 +262,15 @@ def register(
         except ValueError:
             return transaction_category_recommendation_panel(True)
         if not date_str or not label or cents == 0:
-            logger.info(
-                "Skipping category recommendation; incomplete inputs date=%s label_present=%s amount_cents=%s",
-                bool(date_str),
-                bool(label),
-                cents,
-            )
             return transaction_category_recommendation_panel(True)
 
+        try:
+            account = acct_svc.get_by_id(int(str(form.get("account_id", ""))))
+        except (ValueError, TypeError):
+            return transaction_category_recommendation_panel(True)
         categories = cat_svc.list()
-        logger.info(
-            "Requesting category recommendation for date=%s amount_cents=%s label=%r categories=%s",
-            date_str,
-            cents,
-            label,
-            [c.label for c in categories],
-        )
-        recommendation = category_recommendation_svc.recommend_category(date_str, cents, label, categories)
+        recommendation = category_recommendation_svc.recommend_category(date_str, cents, label, categories, account)
         if not recommendation.has_recommendation:
-            logger.info("No category recommendation rendered for label=%r", label)
             return transaction_category_recommendation_panel(True)
 
         try:

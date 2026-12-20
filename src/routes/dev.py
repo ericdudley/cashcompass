@@ -3,12 +3,12 @@ from fasthtml.common import *
 from src.db import Database, seed_if_empty
 
 
-def register(rt, db: Database, dev_mode: bool):
+def register(rt, db: Database, dev_mode: bool, category_recommendation_svc=None):
     if not dev_mode:
         return
 
     @rt("/dev/reset", methods=["POST"])
-    def post():
+    async def post():
         db.execute("DELETE FROM budget_plans")
         db.execute("DELETE FROM monthly_budget_rollover")
         db.execute("DELETE FROM monthly_budgets")
@@ -19,4 +19,6 @@ def register(rt, db: Database, dev_mode: bool):
         db.execute("DELETE FROM sqlite_sequence WHERE name IN ('annual_incomes','transactions','categories','accounts')")
         db.commit()
         seed_if_empty(db)
+        if category_recommendation_svc is not None:
+            await category_recommendation_svc.rebuild()
         return "ok"

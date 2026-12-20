@@ -4,12 +4,15 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-def local_today() -> date:
+def local_timezone() -> ZoneInfo:
     try:
-        tz = ZoneInfo(os.environ.get("CASHCOMPASS_TIMEZONE") or "America/Los_Angeles")
+        return ZoneInfo(os.environ.get("CASHCOMPASS_TIMEZONE") or "America/Los_Angeles")
     except ZoneInfoNotFoundError:
-        tz = ZoneInfo("America/Los_Angeles")
-    return datetime.now(tz).date()
+        return ZoneInfo("America/Los_Angeles")
+
+
+def local_today() -> date:
+    return datetime.now(local_timezone()).date()
 
 
 def preset_to_dates(preset: str) -> tuple[str, str]:
