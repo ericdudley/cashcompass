@@ -6,24 +6,28 @@ from unittest.mock import patch
 from fasthtml.common import fast_app
 from starlette.testclient import TestClient
 
-from src.db import Database, seed_if_empty
-from src.repository.account import AccountRepository
-from src.repository.category import CategoryRepository
-from src.repository.transaction import TransactionRepository
-from src.routes import accounts, reconciliation, transactions
-from src.services.account import AccountService
-from src.services.category import CategoryService
-from src.services.category_recommendation import CategoryRecommendationService
-from src.services.dashboard import DashboardMetricsService
-from src.services.reconciliation import ReconciliationService
-from src.services.transaction import TransactionService
-from src.utils.format import parse_cents, SQLITE_MIN_INT, SQLITE_MAX_INT
+from src.platform.db import Database
+from src.platform.layout import page_layout
+from src.platform.module import ModuleRegistry
+from src.modules.finance.module import create_finance_module
+from src.modules.finance.seed import seed_if_empty
+from src.modules.finance.repository.account import AccountRepository
+from src.modules.finance.repository.category import CategoryRepository
+from src.modules.finance.repository.transaction import TransactionRepository
+from src.modules.finance.routes import accounts, reconciliation, transactions
+from src.modules.finance.services.account import AccountService
+from src.modules.finance.services.category import CategoryService
+from src.modules.finance.services.category_recommendation import CategoryRecommendationService
+from src.modules.finance.services.dashboard import DashboardMetricsService
+from src.modules.finance.services.reconciliation import ReconciliationService
+from src.modules.finance.services.transaction import TransactionService
+from src.modules.finance.utils.format import parse_cents, SQLITE_MIN_INT, SQLITE_MAX_INT
 
 
 class CorrectnessTests(unittest.TestCase):
     def setUp(self):
         self.db = Database(":memory:")
-        self.db.run_migrations(str(Path(__file__).resolve().parents[2] / "src/migrations"))
+        self.db.run_migrations(str(Path(__file__).resolve().parents[2] / "src/modules/finance/migrations"))
         seed_if_empty(self.db)
         self.repo = TransactionRepository(self.db)
         self.txns = TransactionService(self.repo)
@@ -31,9 +35,12 @@ class CorrectnessTests(unittest.TestCase):
         self.cats = CategoryService(CategoryRepository(self.db), self.repo)
         self.reconcile = ReconciliationService(self.accounts.repo, self.repo, self.txns)
         app, rt = fast_app(secret_key="test", htmx=False)
-        transactions.register(rt, self.txns, self.accounts, self.cats, CategoryRecommendationService())
-        accounts.register(rt, self.accounts)
-        reconciliation.register(rt, self.reconcile)
+        registry = ModuleRegistry()
+        finance_mod = registry.add(create_finance_module())
+        render_page = lambda active_nav, *content, title=None: page_layout(registry, finance_mod, active_nav, *content, title=title)
+        transactions.register(rt, self.txns, self.accounts, self.cats, CategoryRecommendationService(), render_page)
+        accounts.register(rt, self.accounts, render_page)
+        reconciliation.register(rt, self.reconcile, render_page)
         self.client = TestClient(app, raise_server_exceptions=False)
 
     def tearDown(self):
@@ -44,13 +51,13 @@ class CorrectnessTests(unittest.TestCase):
         original = self.repo.list_all()[0]
         for invalid in ({"label": "   "}, {"amount": "0"}, {"amount": ""}, {"account_id": "999"}, {"category_id": "999"}, {"amount": "Infinity"}):
             with self.subTest(invalid=invalid):
-                response = self.client.put(f"/transactions/{original.id}", data={"date": "2026-09-15", **invalid})
+                response = self.client.put(f"/finance/transactions/{original.id}", data={"date": "2026-09-15", **invalid})
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(self.repo.get_by_id(original.id), original)
 
     def test_valid_partial_edit_preserves_omitted_fields(self):
         original = self.repo.list_all()[0]
-        self.assertEqual(self.client.put(f"/transactions/{original.id}", data={"label": " Renamed "}).status_code, 200)
+        self.assertEqual(self.client.put(f"/finance/transactions/{original.id}", data={"label": " Renamed "}).status_code, 200)
         updated = self.repo.get_by_id(original.id)
         self.assertEqual(updated.label, "Renamed")
         for field in ("date", "amount", "account_id", "category_id", "uid"):
@@ -60,14 +67,14 @@ class CorrectnessTests(unittest.TestCase):
         for archived in (False, True):
             if archived:
                 self.accounts.toggle_archived(3)
-            response = self.client.delete("/accounts/3")
+            response = self.client.delete("/finance/accounts/3")
             self.assertEqual(response.status_code, 409)
             self.assertIn("Archive it or move its transactions", response.text)
             self.assertEqual(len(self.repo.list_all()), 3)
             self.assertEqual(self.accounts.get_by_id(3).label, "Daily Expenses")
 
     def test_empty_account_can_be_deleted(self):
-        self.assertEqual(self.client.delete("/accounts/1").status_code, 200)
+        self.assertEqual(self.client.delete("/finance/accounts/1").status_code, 200)
         with self.assertRaises(ValueError):
             self.accounts.get_by_id(1)
 
@@ -82,16 +89,16 @@ class CorrectnessTests(unittest.TestCase):
     def test_invalid_money_returns_400_without_creating_transactions(self):
         for raw in ("NaN", "Infinity", "1e309", "1e999", "92233720368547758.08"):
             with self.subTest(raw=raw):
-                response = self.client.post("/transactions", data={"date": "2026-10-01", "label": "Test", "amount": raw, "account_id": "3"})
+                response = self.client.post("/finance/transactions", data={"date": "2026-10-01", "label": "Test", "amount": raw, "account_id": "3"})
                 self.assertEqual(response.status_code, 400)
-                response = self.client.post("/accounts/reconcile", data={"latest_balance_1": raw})
+                response = self.client.post("/finance/accounts/reconcile", data={"latest_balance_1": raw})
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(len(self.repo.list_all()), 3)
 
     def test_reconciliation_overflow_does_not_save_other_adjustments(self):
         self.txns.create("2026-10-01", "2026_10_01", SQLITE_MIN_INT, "Opening", 2, "Savings", None, "")
         before = self.repo.list_all()
-        response = self.client.post("/accounts/reconcile", data={"latest_balance_1": "10", "latest_balance_2": "0"})
+        response = self.client.post("/finance/accounts/reconcile", data={"latest_balance_1": "10", "latest_balance_2": "0"})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.repo.list_all(), before)
 
@@ -100,8 +107,8 @@ class CorrectnessTests(unittest.TestCase):
             @classmethod
             def now(cls, tz=None):
                 return datetime(2026, 11, 1, 1, 30, tzinfo=timezone.utc).astimezone(tz)
-        with patch.dict("os.environ", {"CASHCOMPASS_TIMEZONE": "America/Los_Angeles"}), patch("src.utils.dates.datetime", FixedDatetime):
-            response = self.client.post("/accounts/reconcile", data={"latest_balance_1": "10"}, follow_redirects=False)
+        with patch.dict("os.environ", {"CASHCOMPASS_TIMEZONE": "America/Los_Angeles"}), patch("src.platform.dates.datetime", FixedDatetime):
+            response = self.client.post("/finance/accounts/reconcile", data={"latest_balance_1": "10"}, follow_redirects=False)
         self.assertEqual(response.status_code, 303)
         self.assertEqual(self.repo.list_all()[-1].date, "2026_10_31")
 

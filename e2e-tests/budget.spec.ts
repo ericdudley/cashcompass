@@ -6,7 +6,7 @@ import { TransactionsPage } from './pages/transactions.page';
 async function addTransaction(request: APIRequestContext, options: {
 	label: string; amount: string; date?: string; category?: string; account?: string; mode?: string;
 }) {
-	const response = await request.post('/transactions', { form: {
+	const response = await request.post('/finance/transactions', { form: {
 		date: options.date ?? '2024-02-15', label: options.label, amount: options.amount,
 		amount_mode: options.mode ?? 'debit', category_id: options.category ?? '1', account_id: options.account ?? '3',
 	} });
@@ -104,13 +104,13 @@ test('budget shows negative net expenses when credits exceed spending', async ({
 
 test('budget rejects invalid month values', async ({ request }) => {
 	for (const month of ['2024-13', 'not-a-month', '2024-2', '0000-01']) {
-		const response = await request.get(`/budget?month=${month}`);
+		const response = await request.get(`/finance/budget?month=${month}`);
 		expect(response.status()).toBe(400);
 	}
 });
 
 async function saveBudget(request: APIRequestContext, category: string, month: string, period: 'monthly' | 'annual', amount: string, rollover = false) {
-	const response = await request.post(`/budget/categories/${category}`, { form: {
+	const response = await request.post(`/finance/budget/categories/${category}`, { form: {
 		month, year: month.slice(0, 4), period, amount, rollover: String(rollover),
 	} });
 	expect(response.ok(), await response.text()).toBeTruthy();
@@ -166,15 +166,15 @@ test('monthly rollover bar consumes the allowance then reserve and annualizes on
 });
 
 test('per-category edits skip unchanged records and keep scheduled changes independent', async ({ page, request }) => {
-	await request.post('/budget/limits', { form: { month: '2024-01', limit_1: '200', limit_2: '50' } });
-	await request.post('/budget/limits', { form: { month: '2024-07', limit_1: '300' } });
+	await request.post('/finance/budget/limits', { form: { month: '2024-01', limit_1: '200', limit_2: '50' } });
+	await request.post('/finance/budget/limits', { form: { month: '2024-07', limit_1: '300' } });
 	const budget = new BudgetPage(page);
 	await budget.goto('2024-03');
 	await budget.edit('2', '75');
-	let payload = await (await request.get('/settings/export/backup')).json();
+	let payload = await (await request.get('/finance/settings/export/backup')).json();
 	expect(payload.monthly_budgets.filter((row: {month: string}) => row.month === '2024-03')).toHaveLength(1);
 	await budget.edit('2', '75');
-	payload = await (await request.get('/settings/export/backup')).json();
+	payload = await (await request.get('/finance/settings/export/backup')).json();
 	expect(payload.monthly_budgets).toHaveLength(4);
 	expect(payload.monthly_budget_rollover).toEqual([]);
 	await budget.edit('1', '250', { rollover: true });
@@ -197,11 +197,11 @@ test('deficits, zero contributions and stopped budgets survive v5 restore', asyn
 	await expect(budget.getStatus('0')).toHaveText('$10.00 remaining');
 	await budget.edit('1', '', { rollover: true });
 	await budget.edit('0', '', { rollover: true });
-	const payload = await (await request.get('/settings/export/backup')).json();
+	const payload = await (await request.get('/finance/settings/export/backup')).json();
 	expect(payload.version).toBe(5);
 	expect(payload.monthly_budgets.filter((row: {amount_cents: number | null}) => row.amount_cents === null)).toHaveLength(2);
 	await request.post('/dev/reset');
-	const restored = await request.post('/settings/import/backup', { multipart: {
+	const restored = await request.post('/finance/settings/import/backup', { multipart: {
 		file: { name: 'budget-v5.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) },
 	} });
 	expect(restored.ok()).toBeTruthy();
@@ -229,7 +229,7 @@ test('annual budgets show a neutral pace marker and year-scoped edits without a 
 	await expect(budget.getStatus('2')).toHaveText('$3,000.00 remaining');
 	await budget.goto('2025-01');
 	await expect(budget.getLimitCard('2').getByTestId('budget-allowance')).toHaveText('$4,000.00 annual budget');
-	const rejected = await request.post('/budget/limits', { form: { month: '2024-01', limit_1: '25', limit_2: '10' } });
+	const rejected = await request.post('/finance/budget/limits', { form: { month: '2024-01', limit_1: '25', limit_2: '10' } });
 	expect(rejected.status()).toBe(400);
 	await budget.gotoAnnual();
 	await expect(budget.getLimitCard('1')).toHaveAttribute('data-representation', 'annual');
@@ -267,23 +267,23 @@ test('future budgets show plans without progress or pace and reject invalid edit
 	await expect(budget.getBar('1')).toHaveCount(0);
 	await expect(budget.getStatus('2')).toHaveText('Planned $2,000.00');
 	await expect(budget.getLimitCard('2').getByTestId('budget-pace-marker')).toHaveCount(0);
-	const before = await (await request.get('/settings/export/backup')).json();
+	const before = await (await request.get('/finance/settings/export/backup')).json();
 	for (const fields of [{ period: 'weekly', amount: '10' }, { period: 'annual', amount: '' }, { period: 'monthly', amount: '-1' }, { period: 'monthly', amount: '50', rollover: 'yes' }]) {
-		const response = await request.post('/budget/categories/1', { form: { month: '9999-02', rollover: 'false', ...fields } });
+		const response = await request.post('/finance/budget/categories/1', { form: { month: '9999-02', rollover: 'false', ...fields } });
 		expect(response.status()).toBe(400);
 	}
-	const after = await (await request.get('/settings/export/backup')).json();
+	const after = await (await request.get('/finance/settings/export/backup')).json();
 	expect(after.monthly_budgets).toEqual(before.monthly_budgets);
 	expect(after.budget_plans).toEqual(before.budget_plans);
 });
 
 test('limit validation rejects invalid amounts without changing saved limits', async ({ request }) => {
-	await request.post('/budget/limits', { form: { month: '2024-02', limit_1: '10' } });
+	await request.post('/finance/budget/limits', { form: { month: '2024-02', limit_1: '10' } });
 	for (const value of ['-1', 'bad', 'NaN', 'Infinity', '1.001']) {
-		const response = await request.post('/budget/limits', { form: { month: '2024-02', limit_1: '20', limit_2: value } });
+		const response = await request.post('/finance/budget/limits', { form: { month: '2024-02', limit_1: '20', limit_2: value } });
 		expect(response.status()).toBe(400);
 	}
-	const payload = await (await request.get('/settings/export/backup')).json();
+	const payload = await (await request.get('/finance/settings/export/backup')).json();
 	expect(payload.monthly_budgets).toHaveLength(1);
 	expect(payload.monthly_budgets[0].amount_cents).toBe(1000);
 });
@@ -293,7 +293,7 @@ test('transaction breakdown follows multiple categories, search, creation, and d
 	await addTransaction(request, { label: 'Breakdown utility', amount: '50.00', category: '2' });
 	await addTransaction(request, { label: 'Breakdown transport', amount: '99.00', category: '3' });
 	const transactions = new TransactionsPage(page);
-	await page.goto('/transactions?date_preset=custom&date_from=2024-02-01&date_to=2024-02-29&category_id=1&category_id=2');
+	await page.goto('/finance/transactions?date_preset=custom&date_from=2024-02-01&date_to=2024-02-29&category_id=1&category_id=2');
 	await expect(transactions.getBreakdown()).toHaveJSProperty('open', false);
 	await expect(transactions.getBreakdownRows().first()).not.toBeVisible();
 	await expect(transactions.getBreakdownTotal('net')).toBeVisible();
@@ -337,7 +337,7 @@ test('net worth category breakdown shows inflows and outflows with signed net ch
 	await addTransaction(request, { label: 'Asset credit', amount: '250.00', account: '1', mode: 'credit' });
 	await addTransaction(request, { label: 'Expense debit', amount: '999.00' });
 	const transactions = new TransactionsPage(page);
-	await page.goto('/transactions?account_type=net_worth&date_preset=custom&date_from=2024-02-01&date_to=2024-02-29');
+	await page.goto('/finance/transactions?account_type=net_worth&date_preset=custom&date_from=2024-02-01&date_to=2024-02-29');
 	await expect(transactions.getBreakdown()).toContainText('Inflows');
 	await expect(transactions.getBreakdownTotal('spending')).toHaveText('$100.00');
 	await expect(transactions.getBreakdownTotal('credits')).toHaveText('$250.00');

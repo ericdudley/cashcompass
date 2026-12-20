@@ -1,7 +1,7 @@
 from datetime import date
 import unittest
 
-from src.utils.dates import date_context_label, fmt_date, fmt_date_with_context
+from src.platform.dates import date_context_label, fmt_date, fmt_date_with_context
 
 
 class TestDateContextLabels(unittest.TestCase):

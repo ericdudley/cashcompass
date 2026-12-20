@@ -4,7 +4,7 @@ export class FlowPage {
 	constructor(private page: Page) {}
 
 	async goto(year?: number) {
-		await this.page.goto(year ? `/flow?year=${year}` : '/flow');
+		await this.page.goto(year ? `/finance/flow?year=${year}` : '/finance/flow');
 	}
 
 	getYearSelect(): Locator {

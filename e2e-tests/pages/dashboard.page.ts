@@ -4,7 +4,7 @@ export class DashboardPage {
 	constructor(private page: Page) {}
 
 	async goto() {
-		await this.page.goto('/dashboard');
+		await this.page.goto('/finance/dashboard');
 	}
 
 	getSummaryStats(): Locator {

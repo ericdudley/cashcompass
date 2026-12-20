@@ -4,7 +4,7 @@ export class IncomePage {
 	constructor(private page: Page) {}
 
 	async goto() {
-		await this.page.goto('/income');
+		await this.page.goto('/finance/income');
 	}
 
 	getForm(): Locator {

@@ -4,11 +4,11 @@ export class BudgetPage {
 	constructor(private page: Page) {}
 
 	async goto(month = '2024-02') {
-		await this.page.goto(`/budget?month=${month}`);
+		await this.page.goto(`/finance/budget?month=${month}`);
 	}
 
 	async gotoAnnual(year = '2024') {
-		await this.page.goto(`/budget?view=annual&year=${year}`);
+		await this.page.goto(`/finance/budget?view=annual&year=${year}`);
 	}
 
 	getMonth(): Locator { return this.page.locator('#budget-month'); }

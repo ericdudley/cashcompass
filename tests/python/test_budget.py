@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 import sqlite3
 from datetime import date
@@ -9,21 +10,21 @@ from unittest.mock import patch
 from fasthtml.common import to_xml
 from starlette.datastructures import QueryParams
 
-from src.components.budget import budget_page, category_breakdown_panel
-from src.db import Database
-from src.models import Category, Transaction, TransactionFilter, MonthlyRolloverChange
-from src.repository.category import CategoryRepository
-from src.repository.account import AccountRepository
-from src.repository.annual_income import AnnualIncomeRepository
-from src.repository.budget import BudgetRepository
-from src.repository.transaction import TransactionRepository
-from src.routes.transactions import _parse_filter
-from src.services.budget import BudgetService, adjacent_month, category_breakdown, month_bounds, parse_budget_limit, budget_segments, budget_year
-from src.services.backup import BackupService
-from src.services.category import CategoryService
-from src.services.transaction import TransactionService
-from src.db import seed_if_empty
-from src.utils.dates import preset_to_dates
+from src.modules.finance.components.budget import budget_page, category_breakdown_panel
+from src.platform.db import Database
+from src.modules.finance.models import Category, Transaction, TransactionFilter, MonthlyRolloverChange
+from src.modules.finance.repository.category import CategoryRepository
+from src.modules.finance.repository.account import AccountRepository
+from src.modules.finance.repository.annual_income import AnnualIncomeRepository
+from src.modules.finance.repository.budget import BudgetRepository
+from src.modules.finance.repository.transaction import TransactionRepository
+from src.modules.finance.routes.transactions import _parse_filter
+from src.modules.finance.services.budget import BudgetService, adjacent_month, category_breakdown, month_bounds, parse_budget_limit, budget_segments, budget_year
+from src.modules.finance.services.backup import BackupService
+from src.modules.finance.services.category import CategoryService
+from src.modules.finance.services.transaction import TransactionService
+from src.modules.finance.seed import seed_if_empty
+from src.platform.dates import preset_to_dates
 
 
 class CategoryBreakdownTests(unittest.TestCase):
@@ -61,7 +62,7 @@ class CategoryBreakdownTests(unittest.TestCase):
 class BudgetServiceTests(unittest.TestCase):
     def setUp(self):
         self.db = Database(":memory:")
-        self.db.run_migrations(str(Path(__file__).resolve().parents[2] / "src" / "migrations"))
+        self.db.run_migrations(str(Path(__file__).resolve().parents[2] / "src" / "modules" / "finance" / "migrations"))
         self.db.execute("INSERT INTO accounts (id, uid, label, account_type) VALUES (1, 'acct_expense', 'Expenses', 'expenses')")
         self.db.execute("INSERT INTO accounts (id, uid, label, account_type) VALUES (2, 'acct_assets', 'Assets', 'net_worth')")
         self.db.commit()
@@ -229,7 +230,7 @@ class BudgetServiceTests(unittest.TestCase):
         self.assertEqual((feb["rollover"], feb["available"], feb["remaining"]), (-15000, -5000, -2500))
         html = to_xml(budget_page(self.service.build("2024-02")))
         self.assertIn("Over by $25.00", html)
-        self.assertNotIn("nan", html.lower())
+        self.assertIsNone(re.search(r"\bnan\b", html, re.IGNORECASE))
         self.txns.update_amount(txn.id, -20000)
         self.assertEqual(self.service.build("2024-02")["budgets"][self.food.id]["remaining"], 2500)
         self.txns.update_category(txn.id, self.unused.id, self.unused.label)
@@ -277,7 +278,7 @@ class BudgetServiceTests(unittest.TestCase):
         self.assertIsNone(data["budgets"][self.unused.id]["annual_limit"])
         html = to_xml(budget_page(data))
         self.assertIn("Over by $1.00", html)
-        self.assertNotIn("nan", html.lower())
+        self.assertIsNone(re.search(r"\bnan\b", html, re.IGNORECASE))
 
     def test_category_rename_preserves_limits_and_deletion_removes_them(self):
         self.service.save_limits("2024-02", {self.food.id: "10", 0: "5"})
@@ -442,7 +443,7 @@ class BudgetServiceTests(unittest.TestCase):
         html = to_xml(budget_page(self.service.build("2024-01")))
         self.assertIn("Over by $1.00", html)
         self.assertIn('role="img"', html)
-        self.assertNotIn("nan", html.lower())
+        self.assertIsNone(re.search(r"\bnan\b", html, re.IGNORECASE))
 
     def test_v5_backup_preserves_plans_rollover_and_validates_before_replacement(self):
         backup = BackupService(self.db, AccountRepository(self.db), CategoryRepository(self.db), self.repo,
@@ -491,13 +492,13 @@ class BudgetServiceTests(unittest.TestCase):
         self.assertEqual(filters.date_from, "")
 
     def test_month_presets_and_seed_data_use_local_calendar_month(self):
-        with patch("src.utils.dates.local_today", return_value=date(2026, 10, 31)):
+        with patch("src.platform.dates.local_today", return_value=date(2026, 10, 31)):
             self.assertEqual(preset_to_dates("this_month"), ("2026_10_01", "2026_10_31"))
             self.assertEqual(preset_to_dates("last_month"), ("2026_09_01", "2026_09_30"))
         self.db.execute("DELETE FROM categories")
         self.db.execute("DELETE FROM accounts")
         self.db.commit()
-        with patch("src.db.local_today", return_value=date(2026, 10, 31)):
+        with patch("src.modules.finance.seed.local_today", return_value=date(2026, 10, 31)):
             seed_if_empty(self.db)
         dates = [txn.date for txn in self.repo.list_all()]
         self.assertTrue(all(day.startswith("2026_10_") for day in dates))
@@ -507,7 +508,7 @@ class RecurringBudgetMigrationTests(unittest.TestCase):
     def test_migration_preserves_existing_rows_and_constraints(self):
         db = Database(":memory:")
         self.addCleanup(db.conn.close)
-        migrations = Path(__file__).resolve().parents[2] / "src" / "migrations"
+        migrations = Path(__file__).resolve().parents[2] / "src" / "modules" / "finance" / "migrations"
         for migration in sorted(migrations.glob("*.sql")):
             if migration.name.startswith("0005"):
                 break

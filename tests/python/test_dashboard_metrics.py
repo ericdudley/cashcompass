@@ -5,9 +5,9 @@ from datetime import date, datetime, timezone
 
 from fasthtml.common import to_xml
 
-from src.components.dashboard import dashboard_page
-from src.models import Account, AccountMonthBalance, Category, Transaction, TransactionFilter
-from src.services.dashboard import (
+from src.modules.finance.components.dashboard import dashboard_page
+from src.modules.finance.models import Account, AccountMonthBalance, Category, Transaction, TransactionFilter
+from src.modules.finance.services.dashboard import (
     DashboardFilters,
     DashboardMetricsService,
     build_dashboard_view_model,

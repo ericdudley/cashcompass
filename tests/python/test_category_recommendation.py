@@ -17,24 +17,29 @@ from fasthtml.common import fast_app, to_xml
 from sklearn.exceptions import ConvergenceWarning
 from starlette.testclient import TestClient
 
-from src.components.transactions import transaction_form
-from src.db import Database, seed_if_empty
-from src.models import Account, Category
-from src.repository.account import AccountRepository
-from src.repository.annual_income import AnnualIncomeRepository
-from src.repository.budget import BudgetRepository
-from src.repository.category import CategoryRepository
-from src.repository.category_training import CategoryTrainingRepository
-from src.repository.transaction import TransactionRepository
-from src.routes import dev, settings, transactions
-from src.services.account import AccountService
-from src.services.annual_income import AnnualIncomeService
-from src.services.backup import BackupService
-from src.services.budget import BudgetService
-from src.services.category import CategoryService
-from src.services.category_model import build_pipeline, make_features, time_decay_weights
-from src.services.category_recommendation import CategoryRecommendationService, train_model, training_frame
-from src.services.transaction import TransactionService
+from src.modules.finance.components.transactions import transaction_form
+from src.platform.db import Database
+from src.platform.dev import register_dev_routes
+from src.platform.layout import page_layout
+from src.platform.module import ModuleRegistry
+from src.modules.finance.models import Account, Category
+from src.modules.finance.module import create_finance_module
+from src.modules.finance.repository.account import AccountRepository
+from src.modules.finance.repository.annual_income import AnnualIncomeRepository
+from src.modules.finance.repository.budget import BudgetRepository
+from src.modules.finance.repository.category import CategoryRepository
+from src.modules.finance.repository.category_training import CategoryTrainingRepository
+from src.modules.finance.repository.transaction import TransactionRepository
+from src.modules.finance.routes import settings, transactions
+from src.modules.finance.seed import reset_finance_tables, seed_if_empty
+from src.modules.finance.services.account import AccountService
+from src.modules.finance.services.annual_income import AnnualIncomeService
+from src.modules.finance.services.backup import BackupService
+from src.modules.finance.services.budget import BudgetService
+from src.modules.finance.services.category import CategoryService
+from src.modules.finance.services.category_model import build_pipeline, make_features, time_decay_weights
+from src.modules.finance.services.category_recommendation import CategoryRecommendationService, train_model, training_frame
+from src.modules.finance.services.transaction import TransactionService
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -46,7 +51,7 @@ class DatabaseFixture:
         self.path = Path(self.directory.name) / 'cashcompass.db'
         self.db = Database(str(self.path))
         self.addCleanup(self.db.conn.close)
-        self.db.run_migrations(str(ROOT / 'src/migrations'))
+        self.db.run_migrations(str(ROOT / 'src/modules/finance/migrations'))
         seed_if_empty(self.db)
         self.snapshot = CategoryTrainingRepository(str(self.path)).snapshot
         self.account_repo = AccountRepository(self.db)
@@ -105,7 +110,7 @@ class TrainingDataTests(DatabaseFixture, unittest.TestCase):
         class Nonconverged:
             def fit(self, *args, **kwargs):
                 warnings.warn('not converged', ConvergenceWarning)
-        with patch('src.services.category_recommendation.build_pipeline', return_value=Nonconverged()):
+        with patch('src.modules.finance.services.category_recommendation.build_pipeline', return_value=Nonconverged()):
             with self.assertRaises(ConvergenceWarning):
                 train_model(self.snapshot())
 
@@ -251,17 +256,24 @@ class RecommendationRoutesTests(DatabaseFixture, unittest.TestCase):
         self.service = CategoryRecommendationService(self.snapshot)
         app, rt = fast_app(secret_key='test', htmx=False,
                            on_startup=[self.service.start], on_shutdown=[self.service.stop])
-        transactions.register(rt, self.txns, self.accounts, self.categories, self.service)
-        dev.register(rt, self.db, True, self.service)
+        registry = ModuleRegistry()
+        finance_mod = registry.add(create_finance_module())
+        render_page = lambda active_nav, *content, title=None: page_layout(registry, finance_mod, active_nav, *content, title=title)
+        async def _reset(target_db):
+            reset_finance_tables(target_db)
+            await self.service.rebuild()
+        registry.add_reset_hook(_reset)
+        transactions.register(rt, self.txns, self.accounts, self.categories, self.service, render_page)
+        register_dev_routes(rt, self.db, registry, True)
         settings.register(rt, self.accounts, self.categories, self.txns, self.incomes,
-                          self.backup, self.budgets, True, self.service)
+                          self.backup, self.budgets, True, render_page, self.service)
         self.client = self.enterContext(TestClient(app))
         self.client.post('/dev/reset')  # Waits for a real local fit.
 
     def suggest(self, **overrides):
         values = dict(date='2026-04-01', amount='54.32', amount_mode='debit', label='Weekly shop',
                       account_id=str(self.account.id), category_id='0')
-        return self.client.post('/partials/transactions/recommend-category', data={**values, **overrides})
+        return self.client.post('/finance/partials/transactions/recommend-category', data={**values, **overrides})
 
     def test_route_suggests_and_suppresses_selected_and_invalid_accounts(self):
         response = self.suggest()
@@ -279,19 +291,19 @@ class RecommendationRoutesTests(DatabaseFixture, unittest.TestCase):
             if category['label'] == 'Groceries':
                 category['label'] = 'Food renamed'
         generation = self.service._generation
-        response = self.client.post('/settings/import/backup', files={
+        response = self.client.post('/finance/settings/import/backup', files={
             'file': ('backup.json', json.dumps(payload), 'application/json')}, follow_redirects=False)
         self.assertEqual(response.status_code, 303)
         self.assertGreater(self.service._generation, generation)
         # The restore fit can still be running; it must never render the old label.
         self.assertNotIn('>Groceries<', self.suggest().text)
-        self.client.post('/settings/reset-database', follow_redirects=False)
+        self.client.post('/finance/settings/reset-database', follow_redirects=False)
         self.assertFalse(self.service.is_ready)
         self.assertNotIn('transaction-category-apply', self.suggest().text)
 
     def test_failed_restore_does_not_invalidate_and_form_sends_account(self):
         generation = self.service._generation
-        self.client.post('/settings/import/backup', files={'file': ('bad.json', '{}', 'application/json')})
+        self.client.post('/finance/settings/import/backup', files={'file': ('bad.json', '{}', 'application/json')})
         self.assertEqual(self.service._generation, generation)
         html = to_xml(transaction_form(accounts=[self.account], categories=self.categories.list(),
                                        today='2026-04-01', last_account_id=self.account.id,

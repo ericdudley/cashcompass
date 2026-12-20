@@ -4,7 +4,7 @@ export class ReconciliationPage {
 	constructor(private page: Page) {}
 
 	async goto() {
-		await this.page.goto('/accounts/reconcile');
+		await this.page.goto('/finance/accounts/reconcile');
 	}
 
 	getForm(): Locator {

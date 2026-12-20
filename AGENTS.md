@@ -2,71 +2,91 @@
 
 ## Current State
 
-This repo is Python/FastHTML only.
+This repo is a Python/FastHTML modular personal hub.
 
-- Feature work should target the app under `src/`.
+- Shared platform infrastructure lives under `src/platform/`.
+- Self-contained product modules live under `src/modules/<module_id>/` (currently `finance` and `scratchpad`).
 - End-to-end coverage lives in `e2e-tests/` and runs through `playwright.pyserver.config.ts`.
-- There is no supported legacy server path in this repo anymore.
+- Python unit tests live in `tests/python/`.
 
 ## Repo Layout
 
 ```text
 cashcompass/
-├── src/                           # New Python/FastHTML app
-│   ├── main.py                    # App entry point, route registration, DB init
-│   ├── db.py                      # SQLite wrapper, migrations, seed_if_empty
-│   ├── models.py                  # Dataclasses for Account, Category, Transaction
-│   ├── migrations/                # SQL migrations for Python app
-│   ├── repository/                # SQLite data access layer
-│   ├── services/                  # Business logic layer
-│   ├── routes/                    # HTTP routes and HTMX endpoints
-│   ├── components/                # FastHTML UI components/pages/partials
-│   └── utils/                     # Formatting and date helpers
-├── e2e-tests/                     # Playwright E2E tests and page objects
-│   ├── fixtures.ts                # Resets the DB through /dev/reset before each test
-│   ├── pages/                     # Page-object models
-│   └── *.spec.ts                  # Feature specs
-├── static/                        # Static assets served by the Python app
-├── playwright.pyserver.config.ts  # Playwright config for the Python/FastHTML app
+├── src/
+│   ├── main.py                      # Thin app bootstrap, module registry, DB init
+│   ├── platform/                    # Shared hub shell, DB, module contract, utils
+│   │   ├── db.py                    # SQLite wrapper & module-namespaced migrations
+│   │   ├── module.py                # Module, NavItem, ModuleContext, ModuleRegistry
+│   │   ├── layout.py                # Shared navbar, module switcher, page_layout, crud_page_layout
+│   │   ├── hub.py                   # Hub Home (/) launcher page & route
+│   │   ├── settings.py              # Global Hub Settings (/settings) page & route
+│   │   ├── dev.py                   # Dev-only /dev/reset delegating to module reset hooks
+│   │   ├── feedback.py              # Shared form_error component
+│   │   ├── dates.py                 # Shared local timezone & date helpers
+│   │   └── ids.py                   # Stable UID generator
+│   └── modules/
+│       ├── finance/                 # Personal finance module (/finance/*)
+│       │   ├── module.py            # Module definition, wiring, lifecycle & reset hooks
+│       │   ├── models.py
+│       │   ├── seed.py
+│       │   ├── migrations/          # Legacy unprefixed SQL migrations (0001..0006)
+│       │   ├── repository/
+│       │   ├── services/
+│       │   ├── routes/              # /finance/* routes + legacy GET redirects
+│       │   ├── components/
+│       │   ├── utils/format.py
+│       │   └── static/              # Module-scoped CSS/JS mounted at /static/modules/finance
+│       └── scratchpad/              # Single-note scratchpad module (/scratchpad)
+│           ├── module.py
+│           ├── models.py
+│           ├── migrations/          # Namespaced SQL migrations (scratchpad:0001-initial)
+│           ├── repository.py
+│           ├── service.py
+│           ├── routes.py
+│           ├── components.py
+│           └── static/              # Module-scoped JS mounted at /static/modules/scratchpad
+├── static/                          # Shared platform assets (app.css, forms.js, hub.js)
+├── tests/python/                    # Python unittest suite
+├── e2e-tests/                       # Playwright E2E tests and page objects
+│   ├── fixtures.ts                  # Resets all modules through /dev/reset before each test
+│   ├── pages/                       # Page-object models
+│   └── *.spec.ts                    # Feature specs
+├── playwright.pyserver.config.ts    # Playwright config for the Python/FastHTML app
 ├── Dockerfile
 └── Makefile
 ```
 
-## Python App Architecture
+## Module Architecture
 
-The Python app follows a layered structure:
-
-| Layer | Lives in | Responsibility |
-|---|---|---|
-| model | `src/models.py` | Dataclasses only |
-| repository | `src/repository/` | SQL queries and row mapping |
-| service | `src/services/` | Validation and business rules |
-| route | `src/routes/` | Request parsing, HTMX/full-page responses |
-| component | `src/components/` | FastHTML page, form, list, card, and row rendering |
-
-Typical flow is:
+Each module is a vertical slice under `src/modules/<module_id>/` following the layered flow internally:
 
 ```text
-models -> repository -> service -> route -> component
+models -> repository -> service -> routes -> components
 ```
 
-## Python App Entry Points
+Modules register with `ModuleRegistry` via a `Module` descriptor (`src/platform/module.py`):
+
+- **Routing**: Every module owns its URL prefix (e.g. `/finance/*`, `/scratchpad`). Hub Home lives at `/`.
+- **Navigation isolation**: The navbar renders the `Cash Compass / [Active Module ▾]` breadcrumb switcher, only the active module's `nav_items`, and a compact Global Settings link (`/settings`).
+- **Asset isolation**: Module static directories mount at `/static/modules/<module_id>/`. `page_layout` injects a module's `styles` and `scripts` only on pages belonging to that module.
+- **Persistence**: Modules share one SQLite file (`CASHCOMPASS_DB_PATH`). New modules must prefix their table names (e.g. `scratchpad_*`) and set `migration_namespace="<module_id>"` so migration versions never collide in `schema_migrations`. Finance retains `migration_namespace=None` for backwards compatibility with existing databases.
+- **Lifecycle & test reset**: Inside `register(ctx)`, modules wire their own repositories/services and register optional `ctx.on_startup(...)`, `ctx.on_shutdown(...)`, and `ctx.on_reset(...)` hooks. `POST /dev/reset` runs every registered module's reset hook.
+
+## Entry Points & Env Vars
 
 - Main app: `src/main.py`
 - Default port: `8080`
 - Default DB path: `./src/data/cashcompass.db`
-- Default migrations path: `./src/migrations`
-
-Useful env vars:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CASHCOMPASS_DB_PATH` | `./src/data/cashcompass.db` | SQLite database for the Python app |
-| `CASHCOMPASS_MIGRATIONS_PATH` | `./src/migrations` | SQL migrations directory |
+| `CASHCOMPASS_DB_PATH` | `./src/data/cashcompass.db` | Shared SQLite database |
+| `CASHCOMPASS_MIGRATIONS_PATH` | `src/modules/finance/migrations` | Optional override for Finance SQL migrations directory |
 | `CASHCOMPASS_PORT` | `8080` | HTTP port |
 | `CASHCOMPASS_DEV` | unset | Enables `/dev/reset` and other dev-only endpoints when `true` |
 
-## Running the Python App
+## Running the App
 
 ```bash
 .venv/bin/python -m uvicorn src.main:app --port 8080 --no-access-log
@@ -80,7 +100,13 @@ CASHCOMPASS_DB_PATH=/tmp/cashcompass.db CASHCOMPASS_DEV=true .venv/bin/python -m
 
 ## Running Tests
 
-Python/FastHTML Playwright tests:
+Python unit tests:
+
+```bash
+.venv/bin/python -m unittest discover -s tests/python -v
+```
+
+Playwright E2E tests:
 
 ```bash
 npx playwright test --config playwright.pyserver.config.ts
@@ -89,7 +115,7 @@ npx playwright test --config playwright.pyserver.config.ts
 Run one spec:
 
 ```bash
-npx playwright test --config playwright.pyserver.config.ts e2e-tests/categories.spec.ts
+npx playwright test --config playwright.pyserver.config.ts e2e-tests/scratchpad.spec.ts
 ```
 
 Run one test in isolation:
@@ -102,96 +128,33 @@ npx playwright test --config playwright.pyserver.config.ts e2e-tests/categories.
 
 ### Routes
 
-Routes live in `src/routes/*.py` and are registered from `src/main.py`.
-
-Each feature usually exposes:
-
-- A full-page route such as `GET /categories`
-- Mutating HTMX routes such as `POST /categories`, `PUT /categories/{id}`, `DELETE /categories/{id}`
-- Partial routes such as `GET /partials/categories` or `GET /partials/categories/{id}/edit`
-
-Important FastHTML gotcha:
-
-- Always declare explicit methods for read-only routes, for example `@rt("/categories", methods=["GET"])`.
-- Do not rely on the default decorator behavior for page or partial routes.
-- During the migration we hit a bug where a `GET` page route also accepted `POST`, causing HTMX form submissions to return a full page instead of the intended partial.
+- Always declare explicit methods for read-only routes, e.g. `@rt("/finance/categories", methods=["GET"])`.
+- Never rely on the default decorator behavior for page or partial routes; `GET` routes without explicit `methods` can swallow `POST` HTMX submissions.
+- Render full pages via `ctx.render_page(active_nav, *content)` so the active module's nav links and scoped CSS/JS assets are included automatically.
 
 ### Components
 
-Components live in `src/components/*.py`.
-
-Common patterns:
-
-- `*_page(...)` returns the full page body content
+- `*_page(...)` returns the full page body content tuple
 - `*_list(...)` returns an HTMX-swappable list container
 - `*_card(...)` or `*_row(...)` returns a single display item
 - `*_card_edit(...)` or `*_row_edit(...)` returns the inline edit state
-- Shared shell/navigation lives in `src/components/layout.py`
+- Shared shell/navigation lives in `src/platform/layout.py`
 
 ### HTMX
 
-HTMX attributes are expressed with FastHTML keyword args such as:
+HTMX attributes use FastHTML keyword args (`hx_get`, `hx_post`, `hx_put`, `hx_delete`, `hx_target`, `hx_swap`, `hx_include`, `hx_vals`, `hx_confirm`).
 
-- `hx_get`
-- `hx_post`
-- `hx_put`
-- `hx_delete`
-- `hx_target`
-- `hx_swap`
-- `hx_include`
-- `hx_vals`
-- `hx_confirm`
+## Adding a New Module
 
-FastHTML renders these to normal `hx-*` attributes in HTML.
+1. Create `src/modules/<module_id>/` with `migrations/`, `models.py`, `repository.py`, `service.py`, `routes.py`, `components.py`, optional `static/`, and `module.py`.
+2. Prefix new SQLite tables with `<module_id>_` and set `migration_namespace="<module_id>"`.
+3. Return a `Module(...)` descriptor from `create_<module_id>_module()` and add it to the registration tuple in `src/main.py`.
+4. Register a `ctx.on_reset(...)` hook so `/dev/reset` cleanly resets the module for Playwright tests.
+5. Add unit tests in `tests/python/` and E2E page object + spec in `e2e-tests/`.
 
-## Playwright Guidance
+## Data Integrity Notes (Finance)
 
-The current E2E coverage lives in `e2e-tests/`.
-
-Before changing tests:
-
-- Use `playwright.pyserver.config.ts`.
-- Check the actual rendered FastHTML DOM instead of assuming an older selector still applies.
-- Prefer updating page objects in `e2e-tests/pages/` instead of duplicating selectors in specs.
-
-Current Python test harness details:
-
-- `playwright.pyserver.config.ts` runs the Python app on port `18081`
-- It uses `/tmp/cashcompass_py_test.db`
-- `e2e-tests/fixtures.ts` resets state before each test by POSTing to `/dev/reset`
-- Tests require `CASHCOMPASS_DEV=true` so the reset endpoint exists
-
-## Data Integrity Notes
-
-Some service-layer responsibilities are easy to miss during migration:
-
-- Renaming an account should sync `transactions.account_label`
-- Renaming a category should sync `transactions.category_label`
-- Deleting a category should also clear `transactions.category_id` and `transactions.category_label`
-- Validation belongs in the service layer when possible, with the route converting expected validation failures into HTTP responses
-
-## Adding or Updating a Feature in the Python App
-
-1. Add or update repository logic in `src/repository/`
-2. Add validation and business rules in `src/services/`
-3. Add routes and HTMX endpoints in `src/routes/`
-4. Add or update FastHTML rendering in `src/components/`
-5. Wire the route module from `src/main.py` if needed
-6. Update the relevant Playwright page object and spec
-7. Verify at least the smallest isolated test before running the broader suite
-
-For UI work, prefer this sequence:
-
-1. Run a single Playwright test with `--grep`
-2. Fix feature bugs first
-3. Update stale selectors in the page object
-4. Re-run the isolated test
-5. Expand to the full feature spec
-
-## Practical Workflow Tips
-
-- Check `git status` before editing because the migration branch may already be dirty.
-- Prefer small focused Playwright runs while updating selectors and HTMX behavior.
-- If an HTMX action swaps in an entire page unexpectedly, inspect route method declarations first.
-- If a FastHTML component seems to stringify oddly in a quick REPL print, use `to_xml(...)` to inspect the rendered HTML.
-- Use seeded data expectations carefully: the Python app seeds accounts, categories, and transactions on an empty DB.
+- Renaming an account must sync `transactions.account_label`
+- Renaming a category must sync `transactions.category_label`
+- Deleting a category must clear `transactions.category_id` and `transactions.category_label`
+- Finance Backup & Restore is scoped strictly to Finance tables and must not modify other modules' tables.
