@@ -1,6 +1,6 @@
 # CashCompass
 
-CashCompass is a personal finance tracker built on the Python/FastHTML app in `src/`.
+CashCompass is a modular personal hub (including Personal Finance and Scratchpad modules) built on the Python/FastHTML app in `src/`.
 
 ## Primary Stack
 
@@ -151,7 +151,7 @@ npm run test:e2e
 | Variable | Default | Description |
 |---|---|---|
 | `CASHCOMPASS_DB_PATH` | `./src/data/cashcompass.db` | SQLite database path for the Python app |
-| `CASHCOMPASS_MIGRATIONS_PATH` | `./src/migrations` | SQL migrations path |
+| `CASHCOMPASS_MIGRATIONS_PATH` | `src/modules/finance/migrations` | Optional override for Finance SQL migrations path |
 | `CASHCOMPASS_PORT` | `8080` | HTTP listen port |
 | `CASHCOMPASS_DEV` | unset | Enables dev-only routes such as `/dev/reset` when `true` |
 | `CASHCOMPASS_TIMEZONE` | `America/Los_Angeles` | Calendar timezone for monthly reports, transaction date presets, and demo data |
