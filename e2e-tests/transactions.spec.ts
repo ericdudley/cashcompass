@@ -237,7 +237,78 @@ test('today button updates the create form date', async ({ page }) => {
 	await tp.getDateTodayButton().click();
 
 	await expect(tp.getCreateDateInput()).toHaveValue('2099-01-02');
+	await expect(tp.getDateHint()).toHaveText('Today');
 	await expect(tp.getDateNotice()).toBeHidden();
+});
+
+test('date step buttons move day by day and update the weekday/relative hint', async ({ page }) => {
+	// 2099-01-02 is a Friday
+	await page.addInitScript(mockBrowserTodayScript('2099-01-02'));
+	const tp = new TransactionsPage(page);
+	await tp.goto();
+
+	await expect(tp.getCreateDateInput()).toHaveValue('2099-01-02');
+	await expect(tp.getDateHint()).toHaveText('Today');
+
+	await tp.getDatePrevButton().click();
+	await expect(tp.getCreateDateInput()).toHaveValue('2099-01-01');
+	await expect(tp.getDateHint()).toHaveText('Yesterday');
+
+	await tp.getDatePrevButton().click();
+	await expect(tp.getCreateDateInput()).toHaveValue('2098-12-31');
+	await expect(tp.getDateHint()).toHaveText('Wed');
+
+	await tp.getDateTodayButton().click();
+	await expect(tp.getCreateDateInput()).toHaveValue('2099-01-02');
+	await expect(tp.getDateHint()).toHaveText('Today');
+
+	await tp.getDateNextButton().click();
+	await expect(tp.getCreateDateInput()).toHaveValue('2099-01-03');
+	await expect(tp.getDateHint()).toHaveText('Tomorrow');
+
+	await tp.getDateNextButton().click();
+	await expect(tp.getCreateDateInput()).toHaveValue('2099-01-04');
+	await expect(tp.getDateHint()).toHaveText('Sun');
+});
+
+test('transaction list group headers show relative label or short weekday', async ({ page }) => {
+	const tp = new TransactionsPage(page);
+	await page.goto('/transactions?date_preset=all_time');
+
+	const now = new Date();
+	const isoForOffset = (offsetDays: number) => {
+		const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays, 12, 0, 0);
+		const m = String(d.getMonth() + 1).padStart(2, '0');
+		const day = String(d.getDate()).padStart(2, '0');
+		return {
+			iso: `${d.getFullYear()}-${m}-${day}`,
+			weekday: d.toLocaleDateString('en-US', { weekday: 'short' }),
+		};
+	};
+
+	const today = isoForOffset(0);
+	const yesterday = isoForOffset(-1);
+	const threeDaysAgo = isoForOffset(-3);
+
+	for (const [label, entry] of [
+		['HeaderTodayTest', today],
+		['HeaderYesterdayTest', yesterday],
+		['HeaderWeekdayTest', threeDaysAgo],
+	] as const) {
+		await tp.fillCreateForm({ date: entry.iso, label, amount: '1.00', mode: 'debit' });
+		await tp.submitCreate();
+		await expect(tp.getRows().filter({ hasText: label })).toBeVisible();
+	}
+
+	await expect(tp.getDateGroup(formatDisplayDate(today.iso)).locator('h2')).toHaveText(
+		`Today · ${formatDisplayDate(today.iso)}`
+	);
+	await expect(tp.getDateGroup(formatDisplayDate(yesterday.iso)).locator('h2')).toHaveText(
+		`Yesterday · ${formatDisplayDate(yesterday.iso)}`
+	);
+	await expect(tp.getDateGroup(formatDisplayDate(threeDaysAgo.iso)).locator('h2')).toHaveText(
+		`${threeDaysAgo.weekday} · ${formatDisplayDate(threeDaysAgo.iso)}`
+	);
 });
 
 test('can edit a transaction', async ({ page }) => {

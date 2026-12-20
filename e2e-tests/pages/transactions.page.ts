@@ -75,6 +75,18 @@ export class TransactionsPage {
 		return this.page.locator('[data-testid="transaction-form-status"]');
 	}
 
+	getDateHint(): Locator {
+		return this.page.locator('[data-testid="transaction-date-hint"]');
+	}
+
+	getDatePrevButton(): Locator {
+		return this.page.locator('[data-testid="transaction-date-prev"]');
+	}
+
+	getDateNextButton(): Locator {
+		return this.page.locator('[data-testid="transaction-date-next"]');
+	}
+
 	getDateTodayButton(): Locator {
 		return this.page.locator('[data-testid="transaction-date-today"]');
 	}

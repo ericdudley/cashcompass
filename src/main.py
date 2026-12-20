@@ -44,6 +44,15 @@ MIGRATIONS_PATH = os.environ.get("CASHCOMPASS_MIGRATIONS_PATH", "./src/migration
 PORT = int(os.environ.get("CASHCOMPASS_PORT", "8080"))
 DEV_MODE = os.environ.get("CASHCOMPASS_DEV", "").lower() == "true"
 
+def _static_url(filename: str) -> str:
+    path = os.path.join("./static", filename)
+    try:
+        version = int(os.path.getmtime(path))
+        return f"/static/{filename}?v={version}"
+    except OSError:
+        return f"/static/{filename}"
+
+
 app, rt = fast_app(
     pico=False,
     htmx=False,
@@ -60,11 +69,11 @@ app, rt = fast_app(
         ),
         Script(src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"),
         Script(src="https://unpkg.com/htmx.org@2.0.7"),
-        Script(src="/static/forms.js", defer=True),
-        Script(src="/static/budget.js", defer=True),
-        Script(src="/static/transaction-filters.js", defer=True),
-        Script(src="/static/transaction-form.js", defer=True),
-        Link(rel="stylesheet", href="/static/app.css"),
+        Script(src=_static_url("forms.js"), defer=True),
+        Script(src=_static_url("budget.js"), defer=True),
+        Script(src=_static_url("transaction-filters.js"), defer=True),
+        Script(src=_static_url("transaction-form.js"), defer=True),
+        Link(rel="stylesheet", href=_static_url("app.css")),
     ),
 )
 
