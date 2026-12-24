@@ -1,17 +1,33 @@
-FROM python:3.13-slim
+# syntax=docker/dockerfile:1
+
+FROM rust:1-bookworm AS builder
+WORKDIR /build
+
+# Cache dependency compilation separately from application source
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir -p src && echo "fn main() {}" > src/main.rs && echo "" > src/lib.rs
+RUN cargo build --release && rm -rf src
+
+# Copy actual source, migrations, and static assets (embedded via rust-embed in --release)
+COPY src ./src
+COPY static ./static
+RUN touch src/main.rs src/lib.rs && cargo build --release && strip target/release/cashcompass
+
+FROM debian:bookworm-slim AS runtime
 ARG VERSION=dev
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata \
-    && rm -rf /var/lib/apt/lists/*
-COPY requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt
-COPY src /app/src
-COPY static /app/static
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data
+
+COPY --from=builder /build/target/release/cashcompass /usr/local/bin/cashcompass
+
 VOLUME /data
 ENV CASHCOMPASS_DB_PATH=/data/cashcompass.db
 ENV CASHCOMPASS_PORT=8080
+ENV RUST_LOG=info
 EXPOSE 8080
-CMD ["sh", "-c", "python -m uvicorn src.main:app --host 0.0.0.0 --port ${CASHCOMPASS_PORT:-8080} --no-access-log"]
+
+CMD ["cashcompass"]

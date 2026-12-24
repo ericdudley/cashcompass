@@ -1,10 +1,15 @@
-node_modules
+# Rust
+/target/
 
-# Output
-.output
-.vercel
-/.svelte-kit
-/build
+# Node / Playwright
+node_modules
+/test-results/
+
+# Local data & SQLite
+/data/
+*.db
+*.db-shm
+*.db-wal
 
 # OS
 .DS_Store
@@ -16,37 +21,7 @@ Thumbs.db
 !.env.example
 !.env.test
 
-# Vite
-vite.config.js.timestamp-*
-vite.config.ts.timestamp-*
-
-
-/old-cash-compass
-
-# Dexie.js
-dexie-cloud.key
-dexie-cloud.json
-
-project.pbxproj
-
-*.db
-
-# Go server
-/server/data/
-/server/cashcompass-server
-
-# Playwright
-/test-results/
-
-# Python
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ipynb_checkpoints/
-/notebooks/local-data/
-
 # Local tool/runtime artifacts
 .sesskey
 .claude/settings.local.json
+.worktrees/

@@ -1,4 +1,4 @@
-.PHONY: dev pw pw-ui check push
+.PHONY: dev build test pw pw-ui check docker push
 
 PUSH_MESSAGE := $(strip $(or $(MESSAGE),$(msg),$(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))))
 
@@ -7,18 +7,27 @@ $(eval $(PUSH_MESSAGE):;@:)
 endif
 
 dev:
-	CASHCOMPASS_DEV=true .venv/bin/python -m uvicorn src.main:app --port 8080 --reload
+	CASHCOMPASS_DEV=true cargo run
 
-pw:
-	rm -f /tmp/cashcompass_py_test.db
-	npx playwright test --config playwright.pyserver.config.ts --reporter=list
+build:
+	cargo build --release
 
-pw-ui:
-	npx playwright test --config playwright.pyserver.config.ts --ui
+test:
+	cargo test
+	cargo clippy --all-targets -- -D warnings
+	cargo fmt --check
 
-check:
-	.venv/bin/python -m unittest discover tests/python
-	$(MAKE) pw
+pw: build
+	rm -f /tmp/cashcompass_test.db /tmp/cashcompass_test.db-shm /tmp/cashcompass_test.db-wal
+	npx playwright test --reporter=list
+
+pw-ui: build
+	npx playwright test --ui
+
+check: test pw
+
+docker:
+	docker build -t cashcompass:local .
 
 push: check
 	@if [ -z "$(PUSH_MESSAGE)" ]; then \
