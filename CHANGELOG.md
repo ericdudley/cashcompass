@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/ericdudley/cashcompass/compare/v0.12.0...v0.13.0) (2026-12-25)
+
+
+### Features
+
+* migrate CashCompass backend to Rust (Axum + Maud) ([#30](https://github.com/ericdudley/cashcompass/issues/30)) ([13a1cbc](https://github.com/ericdudley/cashcompass/commit/13a1cbc3ffa08f948c3cb343d9224809800cb5a0))
+
 ## [0.12.0](https://github.com/ericdudley/cashcompass/compare/v0.11.0...v0.12.0) (2026-12-20)
 
 
