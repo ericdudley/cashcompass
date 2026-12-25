@@ -3,8 +3,8 @@
 	"version": "0.0.3",
 	"private": true,
 	"scripts": {
-		"test:e2e": "rm -f /tmp/cashcompass_py_test.db && playwright test --config playwright.pyserver.config.ts --reporter=list",
-		"test:e2e:ui": "playwright test --config playwright.pyserver.config.ts --ui"
+		"test:e2e": "rm -f /tmp/cashcompass_test.db /tmp/cashcompass_test.db-shm /tmp/cashcompass_test.db-wal && playwright test --reporter=list",
+		"test:e2e:ui": "playwright test --ui"
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.51.1"

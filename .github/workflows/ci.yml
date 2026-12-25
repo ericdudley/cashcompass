@@ -4,21 +4,17 @@ on:
   workflow_dispatch:
 
 jobs:
-  test-python-e2e:
-    name: Python Playwright E2E
+  test:
+    name: Rust & Playwright E2E
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: '3.13'
+          components: clippy, rustfmt
 
-      - name: Create virtualenv and install Python deps
-        run: |
-          python -m venv .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -r requirements.txt
+      - uses: Swatinem/rust-cache@v2
 
       - uses: actions/setup-node@v4
         with:
@@ -29,4 +25,4 @@ jobs:
 
       - run: npx playwright install --with-deps chromium
 
-      - run: make pw
+      - run: make check
