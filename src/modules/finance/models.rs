@@ -74,6 +74,15 @@ pub struct MonthSum {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct ExpenseMonthCategoryTotal {
+    pub month: String,
+    pub category_id: Option<i64>,
+    pub category_label: String,
+    pub total_cents: i64,
+    pub positive_cents: i64,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct AccountMonthBalance {
     pub account_id: i64,
     pub account_label: String,

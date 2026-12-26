@@ -4,7 +4,7 @@ use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 
 use crate::modules::finance::models::{
-    AccountMonthBalance, MonthSum, Transaction, TransactionFilter,
+    AccountMonthBalance, ExpenseMonthCategoryTotal, MonthSum, Transaction, TransactionFilter,
 };
 use crate::platform::error::AppError;
 use crate::platform::ids::generate_uid;
@@ -69,16 +69,7 @@ pub struct NewTransactionRecord {
 pub struct TransactionRepository;
 
 impl TransactionRepository {
-    pub fn list(conn: &Connection, f: &TransactionFilter) -> Result<Vec<Transaction>, AppError> {
-        let mut sql = format!(
-            "SELECT {COLS}
-             FROM transactions t
-             LEFT JOIN accounts a ON t.account_id = a.id
-             LEFT JOIN categories c ON t.category_id = c.id
-             WHERE 1=1"
-        );
-        let mut args: Vec<SqlValue> = Vec::new();
-
+    fn append_filter_where(sql: &mut String, args: &mut Vec<SqlValue>, f: &TransactionFilter) {
         if !f.date_from.is_empty() {
             sql.push_str(" AND t.yyyy_mm_dd >= ?");
             args.push(SqlValue::Text(f.date_from.clone()));
@@ -120,6 +111,18 @@ impl TransactionRepository {
             sql.push_str(" AND t.account_id IN (SELECT id FROM accounts WHERE account_type = ?)");
             args.push(SqlValue::Text(f.account_type.clone()));
         }
+    }
+
+    pub fn list(conn: &Connection, f: &TransactionFilter) -> Result<Vec<Transaction>, AppError> {
+        let mut sql = format!(
+            "SELECT {COLS}
+             FROM transactions t
+             LEFT JOIN accounts a ON t.account_id = a.id
+             LEFT JOIN categories c ON t.category_id = c.id
+             WHERE 1=1"
+        );
+        let mut args: Vec<SqlValue> = Vec::new();
+        Self::append_filter_where(&mut sql, &mut args, f);
 
         sql.push_str(" ORDER BY t.yyyy_mm_dd DESC, t.id DESC");
         let mut stmt = conn.prepare(&sql)?;
@@ -127,6 +130,55 @@ impl TransactionRepository {
             .query_map(params_from_iter(args.iter()), row_to_txn)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    pub fn expense_monthly_by_category(
+        conn: &Connection,
+        f: &TransactionFilter,
+    ) -> Result<Vec<ExpenseMonthCategoryTotal>, AppError> {
+        let mut sql = "SELECT
+                replace(substr(t.yyyy_mm_dd, 1, 7), '_', '-') AS month,
+                t.category_id AS category_id,
+                CASE
+                    WHEN t.category_label IS NULL OR t.category_label = '' THEN 'Uncategorized'
+                    ELSE t.category_label
+                END AS category_label,
+                SUM(-t.amount) AS total_cents,
+                SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END) AS positive_cents
+             FROM transactions t
+             WHERE length(t.yyyy_mm_dd) >= 7"
+            .to_string();
+        let mut args: Vec<SqlValue> = Vec::new();
+        Self::append_filter_where(&mut sql, &mut args, f);
+        sql.push_str(
+            " GROUP BY month, t.category_id, category_label ORDER BY month ASC, category_label ASC",
+        );
+
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(args.iter()), |row| {
+                Ok(ExpenseMonthCategoryTotal {
+                    month: row.get("month")?,
+                    category_id: row.get("category_id")?,
+                    category_label: row.get("category_label")?,
+                    total_cents: row.get("total_cents")?,
+                    positive_cents: row.get("positive_cents")?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn expense_sum(conn: &Connection, f: &TransactionFilter) -> Result<i64, AppError> {
+        let mut sql = "SELECT COALESCE(SUM(-t.amount), 0) AS total
+             FROM transactions t
+             WHERE 1=1"
+            .to_string();
+        let mut args: Vec<SqlValue> = Vec::new();
+        Self::append_filter_where(&mut sql, &mut args, f);
+
+        let total: i64 = conn.query_row(&sql, params_from_iter(args.iter()), |row| row.get(0))?;
+        Ok(total)
     }
 
     pub fn list_all(conn: &Connection) -> Result<Vec<Transaction>, AppError> {

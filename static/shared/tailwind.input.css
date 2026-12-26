@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@plugin "daisyui" {
+    themes: abyss --default, night, business, nord, emerald, cupcake;
+}
+@source "../../src";
+@source "../../static";

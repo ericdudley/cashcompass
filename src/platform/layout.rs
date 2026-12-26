@@ -218,11 +218,9 @@ pub fn page_layout(
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (page_title) }
-                link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5" type="text/css";
-                link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5/themes.css" type="text/css";
                 script { (theme_init_script) }
-                script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4" {}
-                script src="https://unpkg.com/htmx.org@2.0.7" {}
+                link rel="stylesheet" href="/static/tailwind.css";
+                script src="/static/htmx.min.js" {}
                 script src="/static/forms.js" defer {}
                 script src="/static/hub.js" defer {}
                 link rel="stylesheet" href="/static/app.css";

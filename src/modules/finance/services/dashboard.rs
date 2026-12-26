@@ -2,24 +2,36 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use jiff::civil::Date;
 use rusqlite::Connection;
+use serde::Serialize;
 
 use crate::modules::finance::format::{cents_abs, cents_dollars};
 use crate::modules::finance::models::{
-    Account, AccountMonthBalance, Category, Transaction, TransactionFilter,
+    Account, AccountMonthBalance, Category, ExpenseMonthCategoryTotal, TransactionFilter,
 };
 use crate::modules::finance::services::transaction::TransactionService;
 use crate::platform::dates::last_day_of_month;
 use crate::platform::error::AppError;
 use crate::platform::forms::{pair_get, pair_get_all, pair_has};
 
+pub const DEFAULT_DATE_PRESET: &str = "last_year_and_ytd";
+
 pub const DATE_PRESETS: &[(&str, &str)] = &[
-    ("all_time", "All time"),
+    ("last_year_and_ytd", "Last year + YTD"),
+    ("this_year", "This year"),
+    ("last_6_months", "Last 6 months"),
+    ("last_3_months", "Last 3 months"),
     ("this_month", "This month"),
     ("last_month", "Last month"),
-    ("last_3_months", "Last 3 months"),
-    ("last_6_months", "Last 6 months"),
-    ("this_year", "This year"),
+    ("all_time", "All time"),
     ("custom", "Custom"),
+];
+
+pub const QUICK_DATE_PRESETS: &[(&str, &str)] = &[
+    ("last_3_months", "3M"),
+    ("last_6_months", "6M"),
+    ("this_year", "YTD"),
+    ("last_year_and_ytd", "1Y+YTD"),
+    ("all_time", "All"),
 ];
 
 pub const NET_WORTH_VIEWS: &[(&str, &str)] = &[
@@ -29,11 +41,13 @@ pub const NET_WORTH_VIEWS: &[(&str, &str)] = &[
 ];
 
 pub const NW_COLORS: &[&str] = &[
-    "#34d399", "#60a5fa", "#f472b6", "#fbbf24", "#a78bfa", "#fb923c",
+    "#34d399", "#60a5fa", "#f472b6", "#fbbf24", "#a78bfa", "#fb923c", "#2dd4bf", "#f87171",
+    "#818cf8", "#a3e635", "#38bdf8", "#e879f9", "#facc15", "#4ade80",
 ];
 
 pub const EXPENSE_COLORS: &[&str] = &[
-    "#34d399", "#60a5fa", "#f472b6", "#fbbf24", "#a78bfa", "#fb923c",
+    "#34d399", "#60a5fa", "#f472b6", "#fbbf24", "#a78bfa", "#fb923c", "#2dd4bf", "#f87171",
+    "#818cf8", "#a3e635", "#38bdf8", "#e879f9", "#facc15", "#4ade80",
 ];
 
 pub const TOTAL_NW_COLOR: &str = "#f8fafc";
@@ -55,11 +69,39 @@ pub struct DashboardFilters {
 }
 
 #[derive(Clone, Debug)]
+pub struct QuickPresetLink {
+    pub value: String,
+    pub label: String,
+    pub href: String,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct ChartSegment {
     pub label: String,
     pub value_fmt: String,
     pub height_style: String,
     pub color: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TooltipSegment {
+    pub label: String,
+    pub value: String,
+    pub color: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ChartTooltipPayload {
+    pub month: String,
+    pub total: String,
+    pub segments: Vec<TooltipSegment>,
+}
+
+#[derive(Clone, Debug)]
+pub struct YAxisTick {
+    pub label: String,
+    pub bottom_style: String,
 }
 
 #[derive(Clone, Debug)]
@@ -98,30 +140,42 @@ pub struct YearMarker {
 #[derive(Clone, Debug)]
 pub struct CategoryMonthRow {
     pub category: String,
+    pub drilldown_href: String,
     pub totals: Vec<String>,
     pub total: String,
+    pub avg: String,
 }
 
 #[derive(Clone, Debug)]
 pub struct NetWorthTableRow {
     pub label: String,
     pub balances: Vec<String>,
+    pub mom_delta: String,
+    pub mom_positive: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
 pub struct DashboardViewModel {
     pub filters: DashboardFilters,
+    pub quick_presets: Vec<QuickPresetLink>,
+    pub active_filter_chips: Vec<String>,
+    pub active_filter_count: usize,
+    pub has_non_default_filters: bool,
     pub categories: Vec<Category>,
     pub expense_accounts: Vec<Account>,
     pub net_worth_accounts: Vec<Account>,
     pub this_month_expenses: String,
     pub this_month_expenses_projection: String,
     pub selected_expenses: String,
-    pub selected_expenses_projection: String,
+    pub selected_expenses_subtitle: String,
     pub avg_monthly_expenses: String,
     pub avg_monthly_expenses_projection: String,
     pub current_net_worth: String,
+    pub net_worth_mom_subtitle: String,
+    pub net_worth_mom_positive: Option<bool>,
     pub expense_bars: Vec<ExpenseBar>,
+    pub expense_tooltips_json: String,
+    pub expense_y_ticks: Vec<YAxisTick>,
     pub expense_chart_legend: Vec<LegendItem>,
     pub expense_chart_width_style: String,
     pub expense_trailing_avg_points: String,
@@ -129,14 +183,23 @@ pub struct DashboardViewModel {
     pub expense_months: Vec<String>,
     pub cat_months: Vec<String>,
     pub cat_month_rows: Vec<CategoryMonthRow>,
+    pub cat_footer_totals: Vec<String>,
+    pub cat_footer_total: String,
+    pub cat_footer_avg: String,
     pub nw_months: Vec<String>,
+    pub nw_table_months: Vec<String>,
     pub nw_chart_width_style: String,
+    pub nw_y_ticks: Vec<YAxisTick>,
     pub nw_year_markers: Vec<YearMarker>,
     pub nw_chart_bars: Vec<NetWorthBar>,
+    pub nw_tooltips_json: String,
     pub nw_chart_legend: Vec<LegendItem>,
     pub nw_trailing_avg_points: String,
     pub nw_trailing_avg_values: Vec<String>,
     pub nw_table_rows: Vec<NetWorthTableRow>,
+    pub nw_footer_balances: Vec<String>,
+    pub nw_footer_mom_delta: String,
+    pub nw_footer_mom_positive: Option<bool>,
 }
 
 pub struct DashboardMetricsService;
@@ -151,23 +214,33 @@ impl DashboardMetricsService {
     ) -> Result<DashboardViewModel, AppError> {
         let filters = parse_dashboard_filters(raw_params, accounts, categories, today);
 
-        let (selected_expense_txns, current_month_expense_txns) =
-            if filters.expense_account_ids.is_empty() {
-                (Vec::new(), Vec::new())
+        let (expense_buckets, this_month_expenses) = if filters.expense_account_ids.is_empty() {
+            (Vec::new(), 0)
+        } else {
+            let lookback_from = shift_date_months_back(&filters.date_from, 11);
+            let selected = TransactionService::expense_monthly_by_category(
+                conn,
+                &TransactionFilter {
+                    date_from: lookback_from.clone(),
+                    date_to: filters.date_to.clone(),
+                    account_ids: filters.expense_account_ids.clone(),
+                    category_ids: filters.category_ids.clone(),
+                    account_type: "expenses".to_string(),
+                    ..Default::default()
+                },
+            )?;
+            let (cm_from, cm_to) = current_month_date_range(today);
+            let current_month_covered = (lookback_from.is_empty() || lookback_from <= cm_from)
+                && (filters.date_to.is_empty() || filters.date_to >= cm_to);
+            let current_month_total = if current_month_covered {
+                let current_ym = format!("{:04}-{:02}", today.year(), today.month());
+                selected
+                    .iter()
+                    .filter(|b| b.month == current_ym)
+                    .map(|b| b.total_cents)
+                    .sum()
             } else {
-                let selected = TransactionService::list(
-                    conn,
-                    &TransactionFilter {
-                        date_from: filters.date_from.clone(),
-                        date_to: filters.date_to.clone(),
-                        account_ids: filters.expense_account_ids.clone(),
-                        category_ids: filters.category_ids.clone(),
-                        account_type: "expenses".to_string(),
-                        ..Default::default()
-                    },
-                )?;
-                let (cm_from, cm_to) = current_month_date_range(today);
-                let current_month = TransactionService::list(
+                TransactionService::expense_sum(
                     conn,
                     &TransactionFilter {
                         date_from: cm_from,
@@ -177,9 +250,10 @@ impl DashboardMetricsService {
                         account_type: "expenses".to_string(),
                         ..Default::default()
                     },
-                )?;
-                (selected, current_month)
+                )?
             };
+            (selected, current_month_total)
+        };
 
         let balances =
             if filters.net_worth_accounts_submitted && filters.net_worth_account_ids.is_empty() {
@@ -192,8 +266,8 @@ impl DashboardMetricsService {
             filters,
             accounts,
             categories,
-            &selected_expense_txns,
-            &current_month_expense_txns,
+            &expense_buckets,
+            this_month_expenses,
             &balances,
         ))
     }
@@ -205,11 +279,11 @@ pub fn parse_dashboard_filters(
     categories: &[Category],
     today: Date,
 ) -> DashboardFilters {
-    let raw_preset = pair_get(raw_params, "date_preset").unwrap_or("all_time");
+    let raw_preset = pair_get(raw_params, "date_preset").unwrap_or(DEFAULT_DATE_PRESET);
     let preset = if DATE_PRESETS.iter().any(|(v, _)| *v == raw_preset) {
         raw_preset.to_string()
     } else {
-        "all_time".to_string()
+        DEFAULT_DATE_PRESET.to_string()
     };
 
     let mut date_from_display = normalize_iso_date(pair_get(raw_params, "date_from").unwrap_or(""));
@@ -291,40 +365,100 @@ pub fn build_dashboard_view_model(
     filters: DashboardFilters,
     accounts: &[Account],
     categories: &[Category],
-    selected_expense_txns: &[Transaction],
-    current_month_expense_txns: &[Transaction],
+    expense_buckets: &[ExpenseMonthCategoryTotal],
+    this_month_expenses: i64,
     balances: &[AccountMonthBalance],
 ) -> DashboardViewModel {
-    let expense_month_totals = monthly_expense_totals(selected_expense_txns);
+    let display_start_ym = date_to_ym(&filters.date_from);
+    let display_end_ym = date_to_ym(&filters.date_to);
+
+    let all_expense_month_totals = monthly_expense_totals(expense_buckets);
+    let mut all_expense_months: Vec<String> = all_expense_month_totals.keys().cloned().collect();
+    all_expense_months.sort();
+    let all_trailing_averages =
+        trailing_monthly_averages(&all_expense_month_totals, &all_expense_months, 12);
+    let trailing_by_month: HashMap<&str, i64> = all_expense_months
+        .iter()
+        .zip(all_trailing_averages.iter())
+        .map(|(m, &avg)| (m.as_str(), avg))
+        .collect();
+
+    let display_buckets: Vec<ExpenseMonthCategoryTotal> = expense_buckets
+        .iter()
+        .filter(|b| {
+            (display_start_ym.is_empty() || b.month.as_str() >= display_start_ym.as_str())
+                && (display_end_ym.is_empty() || b.month.as_str() <= display_end_ym.as_str())
+        })
+        .cloned()
+        .collect();
+
+    let expense_month_totals = monthly_expense_totals(&display_buckets);
     let mut expense_months: Vec<String> = expense_month_totals.keys().cloned().collect();
     expense_months.sort();
-    let max_expense = expense_months
+    let raw_max_expense = expense_months
         .iter()
         .map(|m| expense_month_totals[m].max(0))
         .max()
         .unwrap_or(1)
         .max(1);
-    let trailing_averages = trailing_monthly_averages(&expense_month_totals, &expense_months, 12);
+    let max_expense = nice_axis_max(raw_max_expense);
+    let trailing_averages: Vec<i64> = expense_months
+        .iter()
+        .map(|m| trailing_by_month.get(m.as_str()).copied().unwrap_or(0))
+        .collect();
 
     let (expense_bars, expense_chart_legend) = expense_chart_bars(
-        selected_expense_txns,
+        &display_buckets,
         &expense_months,
         &expense_month_totals,
         &trailing_averages,
         max_expense,
     );
+    let expense_tooltips_json = serialize_tooltips(
+        expense_bars
+            .iter()
+            .map(|b| ChartTooltipPayload {
+                month: b.month.clone(),
+                total: b.amt_fmt.clone(),
+                segments: b
+                    .segments
+                    .iter()
+                    .map(|s| TooltipSegment {
+                        label: s.label.clone(),
+                        value: s.value_fmt.clone(),
+                        color: s.color.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    );
 
-    let visible_cat_months: Vec<String> = if expense_months.len() > 6 {
-        expense_months[expense_months.len() - 6..].to_vec()
-    } else {
-        expense_months.clone()
-    };
-    let cat_month_rows = category_month_rows(selected_expense_txns, &visible_cat_months);
+    // Category table: all months matching the active filter, ordered newest-month-first.
+    let mut table_expense_months = expense_months.clone();
+    table_expense_months.reverse();
+    let (cat_month_rows, cat_footer_totals, cat_footer_total, cat_footer_avg) =
+        category_month_table(
+            &display_buckets,
+            &table_expense_months,
+            &expense_month_totals,
+            &filters,
+        );
 
-    let this_month_expenses: i64 = current_month_expense_txns.iter().map(|t| -t.amount).sum();
-    let selected_expenses: i64 = selected_expense_txns.iter().map(|t| -t.amount).sum();
+    let selected_expenses: i64 = expense_month_totals.values().sum();
     let monthly_average = monthly_average(&expense_month_totals);
+    let selected_expenses_subtitle = if expense_months.is_empty() {
+        filters.range_label.clone()
+    } else {
+        let count = expense_months.len();
+        let unit = if count == 1 { "mo" } else { "mos" };
+        format!("{} · {count} {unit}", filters.range_label)
+    };
 
+    let active_exp_accounts: Vec<Account> = accounts
+        .iter()
+        .filter(|a| a.account_type == "expenses" && !a.is_archived)
+        .cloned()
+        .collect();
     let active_nw_accounts: Vec<Account> = accounts
         .iter()
         .filter(|a| a.account_type == "net_worth" && !a.is_archived)
@@ -336,19 +470,45 @@ pub fn build_dashboard_view_model(
         .filter(|a| selected_nw_set.contains(&a.id))
         .collect();
 
-    let (nw_months, account_balance_rows, total_balances) =
+    let (nw_months, account_balance_rows, total_balances, nw_trailing_averages) =
         net_worth_balances(&filters, &selected_nw_accounts, balances);
 
     let current_net_worth = total_balances.last().copied().unwrap_or(0);
-    let (nw_chart_bars, nw_chart_legend) =
-        net_worth_chart_bars(&filters, &account_balance_rows, &total_balances, &nw_months);
-    let nw_trailing_averages = trailing_value_averages(&total_balances, 12);
-    let max_nw_total = total_balances
+    let (net_worth_mom_subtitle, net_worth_mom_positive) = net_worth_mom_summary(&total_balances);
+
+    let raw_max_nw_total = total_balances
         .iter()
         .map(|&v| v.max(0))
         .max()
         .unwrap_or(1)
         .max(1);
+    let max_nw_total = nice_axis_max(raw_max_nw_total);
+
+    let (nw_chart_bars, nw_chart_legend) = net_worth_chart_bars(
+        &filters,
+        &account_balance_rows,
+        &total_balances,
+        &nw_months,
+        max_nw_total,
+    );
+    let nw_tooltips_json = serialize_tooltips(
+        nw_chart_bars
+            .iter()
+            .map(|b| ChartTooltipPayload {
+                month: b.month.clone(),
+                total: b.total_fmt.clone(),
+                segments: b
+                    .segments
+                    .iter()
+                    .map(|s| TooltipSegment {
+                        label: s.label.clone(),
+                        value: s.value_fmt.clone(),
+                        color: s.color.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    );
 
     let expense_year_markers = year_markers(
         &expense_months,
@@ -363,47 +523,81 @@ pub fn build_dashboard_view_model(
         "12-month avg",
     );
 
-    let nw_table_rows = account_balance_rows
+    // Net worth table: newest-month-first with MoM delta column and Total Net Worth footer.
+    let nw_table_months: Vec<String> = nw_months
         .iter()
-        .map(|(label, raw)| NetWorthTableRow {
-            label: label.clone(),
-            balances: raw.iter().map(|&b| cents_dollars(b)).collect(),
+        .rev()
+        .map(|m| dash_month_label(m))
+        .collect();
+    let nw_table_rows: Vec<NetWorthTableRow> = account_balance_rows
+        .iter()
+        .map(|(label, raw)| {
+            let (mom_delta, mom_positive) = mom_delta_cell(raw);
+            NetWorthTableRow {
+                label: label.clone(),
+                balances: raw.iter().rev().map(|&b| cents_dollars(b)).collect(),
+                mom_delta,
+                mom_positive,
+            }
         })
         .collect();
-
-    let expense_accounts = accounts
+    let nw_footer_balances: Vec<String> = total_balances
         .iter()
-        .filter(|a| a.account_type == "expenses" && !a.is_archived)
-        .cloned()
+        .rev()
+        .map(|&b| cents_dollars(b))
         .collect();
+    let (nw_footer_mom_delta, nw_footer_mom_positive) = mom_delta_cell(&total_balances);
+
+    let quick_presets =
+        build_quick_preset_links(&filters, &active_exp_accounts, &active_nw_accounts);
+    let (active_filter_chips, active_filter_count, has_non_default_filters) = build_filter_summary(
+        &filters,
+        &active_exp_accounts,
+        &active_nw_accounts,
+        categories,
+    );
 
     DashboardViewModel {
         filters,
+        quick_presets,
+        active_filter_chips,
+        active_filter_count,
+        has_non_default_filters,
         categories: categories.to_vec(),
-        expense_accounts,
+        expense_accounts: active_exp_accounts,
         net_worth_accounts: active_nw_accounts,
         this_month_expenses: cents_dollars(this_month_expenses),
         this_month_expenses_projection: year_projection(this_month_expenses),
         selected_expenses: cents_dollars(selected_expenses),
-        selected_expenses_projection: year_projection(monthly_average),
+        selected_expenses_subtitle,
         avg_monthly_expenses: cents_dollars(monthly_average),
         avg_monthly_expenses_projection: year_projection(monthly_average),
         current_net_worth: cents_dollars(current_net_worth),
+        net_worth_mom_subtitle,
+        net_worth_mom_positive,
         expense_bars,
+        expense_tooltips_json,
+        expense_y_ticks: y_axis_ticks(max_expense),
         expense_chart_legend,
         expense_chart_width_style: chart_width_style(expense_months.len()),
         expense_trailing_avg_points: line_points(&trailing_averages, max_expense),
         expense_year_markers,
         expense_months: expense_months.iter().map(|m| dash_month_label(m)).collect(),
-        cat_months: visible_cat_months
+        cat_months: table_expense_months
             .iter()
             .map(|m| dash_month_label(m))
             .collect(),
         cat_month_rows,
+        cat_footer_totals,
+        cat_footer_total,
+        cat_footer_avg,
         nw_months: nw_months.iter().map(|m| dash_month_label(m)).collect(),
+        nw_table_months,
         nw_chart_width_style: chart_width_style(nw_months.len()),
+        nw_y_ticks: y_axis_ticks(max_nw_total),
         nw_year_markers,
         nw_chart_bars,
+        nw_tooltips_json,
         nw_chart_legend,
         nw_trailing_avg_points: line_points(&nw_trailing_averages, max_nw_total),
         nw_trailing_avg_values: nw_trailing_averages
@@ -411,7 +605,261 @@ pub fn build_dashboard_view_model(
             .map(|&v| cents_dollars(v))
             .collect(),
         nw_table_rows,
+        nw_footer_balances,
+        nw_footer_mom_delta,
+        nw_footer_mom_positive,
     }
+}
+
+fn serialize_tooltips(payloads: Vec<ChartTooltipPayload>) -> String {
+    serde_json::to_string(&payloads)
+        .unwrap_or_else(|_| "[]".to_string())
+        .replace("</", "<\\/")
+}
+
+fn nice_axis_max(raw_max_cents: i64) -> i64 {
+    if raw_max_cents <= 100 {
+        return raw_max_cents.max(1);
+    }
+    let dollars = (raw_max_cents as f64) / 100.0;
+    let magnitude = 10f64.powf(dollars.log10().floor());
+    for mult in [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0] {
+        let candidate = mult * magnitude;
+        if candidate + 1e-9 >= dollars {
+            return (candidate * 100.0).round() as i64;
+        }
+    }
+    raw_max_cents
+}
+
+fn date_to_ym(date_underscore: &str) -> String {
+    date_underscore
+        .get(..7)
+        .map(|s| s.replace('_', "-"))
+        .unwrap_or_default()
+}
+
+fn shift_date_months_back(date_underscore: &str, months_back: i32) -> String {
+    if date_underscore.len() < 7 {
+        return String::new();
+    }
+    let mut parts = date_underscore.split('_');
+    let Some(year) = parts.next().and_then(|s| s.parse::<i32>().ok()) else {
+        return String::new();
+    };
+    let Some(month) = parts.next().and_then(|s| s.parse::<i32>().ok()) else {
+        return String::new();
+    };
+    let mut y = year;
+    let mut m = month - months_back;
+    while m <= 0 {
+        y -= 1;
+        m += 12;
+    }
+    format!("{y:04}_{m:02}_01")
+}
+
+fn category_drilldown_href(category_id: Option<i64>, filters: &DashboardFilters) -> String {
+    let cid = category_id.unwrap_or(0);
+    let mut params = vec![
+        "account_type=expenses".to_string(),
+        format!("category_id={cid}"),
+    ];
+    if matches!(
+        filters.date_preset.as_str(),
+        "this_month" | "last_month" | "this_year" | "all_time"
+    ) {
+        params.push(format!("date_preset={}", filters.date_preset));
+    } else {
+        if !filters.date_from_display.is_empty() {
+            params.push(format!("date_from={}", filters.date_from_display));
+        }
+        if !filters.date_to_display.is_empty() {
+            params.push(format!("date_to={}", filters.date_to_display));
+        }
+    }
+    format!("/finance/transactions?{}", params.join("&"))
+}
+
+fn y_axis_ticks(max_cents: i64) -> Vec<YAxisTick> {
+    if max_cents <= 0 {
+        return Vec::new();
+    }
+    [(100.0, max_cents), (50.0, max_cents / 2)]
+        .into_iter()
+        .map(|(pct, cents)| YAxisTick {
+            label: compact_currency(cents),
+            bottom_style: format!("bottom:{pct:.1}%"),
+        })
+        .collect()
+}
+
+fn format_signed_dollars(delta_cents: i64) -> String {
+    if delta_cents > 0 {
+        format!("+{}", cents_dollars(delta_cents))
+    } else {
+        cents_dollars(delta_cents)
+    }
+}
+
+fn mom_delta_cell(chronological: &[i64]) -> (String, Option<bool>) {
+    if chronological.len() < 2 {
+        return ("—".to_string(), None);
+    }
+    let latest = chronological[chronological.len() - 1];
+    let prev = chronological[chronological.len() - 2];
+    let delta = latest - prev;
+    if delta == 0 {
+        return ("$0.00".to_string(), None);
+    }
+    (format_signed_dollars(delta), Some(delta > 0))
+}
+
+fn net_worth_mom_summary(chronological: &[i64]) -> (String, Option<bool>) {
+    if chronological.len() < 2 {
+        return (String::new(), None);
+    }
+    let latest = chronological[chronological.len() - 1];
+    let prev = chronological[chronological.len() - 2];
+    let delta = latest - prev;
+    let positive = if delta == 0 { None } else { Some(delta > 0) };
+    if prev != 0 {
+        let pct = (delta as f64) / (prev.abs() as f64) * 100.0;
+        let sign = if pct > 0.0 { "+" } else { "" };
+        (
+            format!(
+                "{} ({sign}{pct:.1}%) vs prior mo",
+                format_signed_dollars(delta)
+            ),
+            positive,
+        )
+    } else {
+        (
+            format!("{} vs prior mo", format_signed_dollars(delta)),
+            positive,
+        )
+    }
+}
+
+fn build_quick_preset_links(
+    filters: &DashboardFilters,
+    active_exp_accounts: &[Account],
+    active_nw_accounts: &[Account],
+) -> Vec<QuickPresetLink> {
+    let mut base_params: Vec<String> = Vec::new();
+    if filters.net_worth_view != "total_accounts" {
+        base_params.push(format!("net_worth_view={}", filters.net_worth_view));
+    }
+    if filters.expense_accounts_submitted
+        || filters.expense_account_ids.len() != active_exp_accounts.len()
+    {
+        base_params.push("expense_account_filter=1".to_string());
+        for id in &filters.expense_account_ids {
+            base_params.push(format!("expense_account_id={id}"));
+        }
+    }
+    if filters.net_worth_accounts_submitted
+        || filters.net_worth_account_ids.len() != active_nw_accounts.len()
+    {
+        base_params.push("net_worth_account_filter=1".to_string());
+        for id in &filters.net_worth_account_ids {
+            base_params.push(format!("net_worth_account_id={id}"));
+        }
+    }
+    for id in &filters.category_ids {
+        base_params.push(format!("category_id={id}"));
+    }
+
+    QUICK_DATE_PRESETS
+        .iter()
+        .map(|(value, label)| {
+            let mut params = vec![format!("date_preset={value}")];
+            params.extend(base_params.iter().cloned());
+            QuickPresetLink {
+                value: (*value).to_string(),
+                label: (*label).to_string(),
+                href: format!("/finance/dashboard?{}", params.join("&")),
+                active: filters.date_preset == *value,
+            }
+        })
+        .collect()
+}
+
+fn build_filter_summary(
+    filters: &DashboardFilters,
+    active_exp_accounts: &[Account],
+    active_nw_accounts: &[Account],
+    categories: &[Category],
+) -> (Vec<String>, usize, bool) {
+    let mut chips = Vec::new();
+    let mut drawer_filter_count = 0usize;
+
+    if filters.date_preset == "custom"
+        || filters.date_preset == "this_month"
+        || filters.date_preset == "last_month"
+    {
+        chips.push(filters.range_label.clone());
+    }
+
+    if filters.net_worth_view != "total_accounts" {
+        drawer_filter_count += 1;
+        if let Some((_, lbl)) = NET_WORTH_VIEWS
+            .iter()
+            .find(|(v, _)| *v == filters.net_worth_view)
+        {
+            chips.push(format!("Net worth: {lbl}"));
+        }
+    }
+
+    if !active_exp_accounts.is_empty()
+        && filters.expense_account_ids.len() != active_exp_accounts.len()
+    {
+        drawer_filter_count += 1;
+        if filters.expense_account_ids.is_empty() {
+            chips.push("Expense accounts: None".to_string());
+        } else {
+            chips.push(format!(
+                "Expense accounts: {}/{}",
+                filters.expense_account_ids.len(),
+                active_exp_accounts.len()
+            ));
+        }
+    }
+
+    if !filters.category_ids.is_empty() {
+        drawer_filter_count += 1;
+        let labels: Vec<&str> = categories
+            .iter()
+            .filter(|c| filters.category_ids.contains(&c.id))
+            .map(|c| c.label.as_str())
+            .collect();
+        if labels.len() <= 2 && !labels.is_empty() {
+            chips.push(format!("Categories: {}", labels.join(", ")));
+        } else {
+            chips.push(format!(
+                "Categories: {} selected",
+                filters.category_ids.len()
+            ));
+        }
+    }
+
+    if !active_nw_accounts.is_empty()
+        && filters.net_worth_account_ids.len() != active_nw_accounts.len()
+    {
+        drawer_filter_count += 1;
+        if filters.net_worth_account_ids.is_empty() {
+            chips.push("Net worth accounts: None".to_string());
+        } else {
+            chips.push(format!(
+                "Net worth accounts: {}/{}",
+                filters.net_worth_account_ids.len(),
+                active_nw_accounts.len()
+            ));
+        }
+    }
+
+    let has_non_default = drawer_filter_count > 0 || filters.date_preset != DEFAULT_DATE_PRESET;
+    (chips, drawer_filter_count, has_non_default)
 }
 
 pub fn dash_month_label(yyyy_mm: &str) -> String {
@@ -428,55 +876,58 @@ pub fn dash_month_label(yyyy_mm: &str) -> String {
     }
 }
 
-fn txn_month(txn: &Transaction) -> Option<String> {
-    txn.date.get(..7).map(|s| s.replace('_', "-"))
-}
-
-fn monthly_expense_totals(txns: &[Transaction]) -> HashMap<String, i64> {
+fn monthly_expense_totals(buckets: &[ExpenseMonthCategoryTotal]) -> HashMap<String, i64> {
     let mut totals = HashMap::new();
-    for txn in txns {
-        if let Some(m) = txn_month(txn) {
-            *totals.entry(m).or_insert(0) += -txn.amount;
-        }
+    for b in buckets {
+        *totals.entry(b.month.clone()).or_insert(0) += b.total_cents;
     }
     totals
 }
 
-fn category_month_rows(txns: &[Transaction], months: &[String]) -> Vec<CategoryMonthRow> {
+fn category_month_table(
+    buckets: &[ExpenseMonthCategoryTotal],
+    months: &[String],
+    month_totals: &HashMap<String, i64>,
+    filters: &DashboardFilters,
+) -> (Vec<CategoryMonthRow>, Vec<String>, String, String) {
     if months.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Vec::new(), cents_dollars(0), cents_dollars(0));
     }
     let month_set: HashSet<&str> = months.iter().map(String::as_str).collect();
-    let mut totals_by_key: HashMap<(String, String), i64> = HashMap::new();
-    let mut totals_by_cat: HashMap<String, i64> = HashMap::new();
+    let mut totals_by_key: HashMap<(&str, &str), i64> = HashMap::new();
+    let mut totals_by_cat: HashMap<&str, (i64, Option<i64>)> = HashMap::new();
 
-    for txn in txns {
-        let Some(m) = txn_month(txn) else {
-            continue;
-        };
-        if !month_set.contains(m.as_str()) {
+    for b in buckets {
+        if !month_set.contains(b.month.as_str()) {
             continue;
         }
-        let cat = if txn.category_label.is_empty() {
-            "Uncategorized".to_string()
-        } else {
-            txn.category_label.clone()
-        };
-        let amount = -txn.amount;
-        *totals_by_key.entry((cat.clone(), m)).or_insert(0) += amount;
-        *totals_by_cat.entry(cat).or_insert(0) += amount;
+        *totals_by_key
+            .entry((b.category_label.as_str(), b.month.as_str()))
+            .or_insert(0) += b.total_cents;
+        let entry = totals_by_cat
+            .entry(b.category_label.as_str())
+            .or_insert((0, b.category_id));
+        entry.0 += b.total_cents;
+        if entry.1.is_none() && b.category_id.is_some() {
+            entry.1 = b.category_id;
+        }
     }
 
-    let mut cats: Vec<(String, i64)> = totals_by_cat.into_iter().collect();
-    cats.sort_by_key(|b| std::cmp::Reverse(b.1));
+    let mut cats: Vec<(&str, i64, Option<i64>)> = totals_by_cat
+        .into_iter()
+        .map(|(cat, (total, cid))| (cat, total, cid))
+        .collect();
+    cats.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
 
-    cats.into_iter()
-        .map(|(category, total)| {
+    let month_count = months.len() as i64;
+    let rows: Vec<CategoryMonthRow> = cats
+        .into_iter()
+        .map(|(category, total, cat_id)| {
             let totals = months
                 .iter()
                 .map(|m| {
                     let amt = totals_by_key
-                        .get(&(category.clone(), m.clone()))
+                        .get(&(category, m.as_str()))
                         .copied()
                         .unwrap_or(0);
                     if amt == 0 {
@@ -486,46 +937,59 @@ fn category_month_rows(txns: &[Transaction], months: &[String]) -> Vec<CategoryM
                     }
                 })
                 .collect();
+            let avg = total.div_euclid(month_count);
             CategoryMonthRow {
-                category,
+                category: category.to_string(),
+                drilldown_href: category_drilldown_href(cat_id, filters),
                 totals,
                 total: cents_dollars(total),
+                avg: cents_dollars(avg),
             }
         })
-        .collect()
+        .collect();
+
+    let footer_totals: Vec<String> = months
+        .iter()
+        .map(|m| cents_dollars(month_totals.get(m).copied().unwrap_or(0)))
+        .collect();
+    let grand_total: i64 = months
+        .iter()
+        .map(|m| month_totals.get(m).copied().unwrap_or(0))
+        .sum();
+    let grand_avg = grand_total.div_euclid(month_count);
+
+    (
+        rows,
+        footer_totals,
+        cents_dollars(grand_total),
+        cents_dollars(grand_avg),
+    )
 }
 
 fn expense_chart_bars(
-    txns: &[Transaction],
+    buckets: &[ExpenseMonthCategoryTotal],
     months: &[String],
     month_totals: &HashMap<String, i64>,
     trailing_averages: &[i64],
     max_expense: i64,
 ) -> (Vec<ExpenseBar>, Vec<LegendItem>) {
-    let mut totals_by_cat: HashMap<String, i64> = HashMap::new();
-    let mut values_by_month: HashMap<&str, HashMap<String, i64>> = months
+    let mut totals_by_cat: HashMap<&str, i64> = HashMap::new();
+    let mut values_by_month: HashMap<&str, HashMap<&str, i64>> = months
         .iter()
         .map(|m| (m.as_str(), HashMap::new()))
         .collect();
 
-    for txn in txns {
-        let Some(m) = txn_month(txn) else {
+    for b in buckets {
+        let Some(bucket) = values_by_month.get_mut(b.month.as_str()) else {
             continue;
         };
-        let Some(bucket) = values_by_month.get_mut(m.as_str()) else {
-            continue;
-        };
-        let cat = if txn.category_label.is_empty() {
-            "Uncategorized".to_string()
-        } else {
-            txn.category_label.clone()
-        };
-        let amt = (-txn.amount).max(0);
-        *bucket.entry(cat.clone()).or_insert(0) += amt;
-        *totals_by_cat.entry(cat).or_insert(0) += amt;
+        if b.positive_cents > 0 {
+            *bucket.entry(b.category_label.as_str()).or_insert(0) += b.positive_cents;
+            *totals_by_cat.entry(b.category_label.as_str()).or_insert(0) += b.positive_cents;
+        }
     }
 
-    let mut category_order: Vec<String> = totals_by_cat.keys().cloned().collect();
+    let mut category_order: Vec<&str> = totals_by_cat.keys().copied().collect();
     category_order.sort_by(|a, b| {
         totals_by_cat[b]
             .cmp(&totals_by_cat[a])
@@ -535,14 +999,14 @@ fn expense_chart_bars(
     let colors: HashMap<&str, &str> = category_order
         .iter()
         .enumerate()
-        .map(|(i, c)| (c.as_str(), EXPENSE_COLORS[i % EXPENSE_COLORS.len()]))
+        .map(|(i, &c)| (c, EXPENSE_COLORS[i % EXPENSE_COLORS.len()]))
         .collect();
 
     let legend = category_order
         .iter()
-        .map(|c| LegendItem {
-            label: c.clone(),
-            color: colors[c.as_str()].to_string(),
+        .map(|&c| LegendItem {
+            label: c.to_string(),
+            color: colors[c].to_string(),
         })
         .collect();
 
@@ -553,17 +1017,17 @@ fn expense_chart_bars(
             let bucket = &values_by_month[m.as_str()];
             let segments: Vec<ChartSegment> = category_order
                 .iter()
-                .filter_map(|c| {
+                .filter_map(|&c| {
                     let amt = bucket.get(c).copied().unwrap_or(0);
                     if amt > 0 {
                         Some(ChartSegment {
-                            label: c.clone(),
+                            label: c.to_string(),
                             value_fmt: cents_abs(amt),
                             height_style: format!(
                                 "height:{:.1}%",
                                 (amt as f64) / (max_expense as f64) * 100.0
                             ),
-                            color: colors[c.as_str()].to_string(),
+                            color: colors[c].to_string(),
                         })
                     } else {
                         None
@@ -712,7 +1176,7 @@ fn chart_width_style(month_count: usize) -> String {
     format!("min-width:{min_width}px")
 }
 
-type NetWorthBalancesResult = (Vec<String>, Vec<(String, Vec<i64>)>, Vec<i64>);
+type NetWorthBalancesResult = (Vec<String>, Vec<(String, Vec<i64>)>, Vec<i64>, Vec<i64>);
 
 fn net_worth_balances(
     filters: &DashboardFilters,
@@ -720,7 +1184,7 @@ fn net_worth_balances(
     balances: &[AccountMonthBalance],
 ) -> NetWorthBalancesResult {
     if accounts.is_empty() || balances.is_empty() {
-        return (Vec::new(), Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     }
     let balance_months: Vec<String> = balances
         .iter()
@@ -731,7 +1195,7 @@ fn net_worth_balances(
         .collect();
     let display_months = display_months(filters, &balance_months);
     if display_months.is_empty() {
-        return (Vec::new(), Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     }
 
     let mut bal_by_acct: HashMap<i64, HashMap<&str, i64>> =
@@ -751,14 +1215,16 @@ fn net_worth_balances(
 
     let mut account_rows = Vec::with_capacity(accounts.len());
     let mut totals = vec![0i64; display_months.len()];
+    let mut proc_totals = vec![0i64; proc_months.len()];
     for acct in accounts {
         let map = &bal_by_acct[&acct.id];
         let mut prior = 0i64;
         let mut displayed = Vec::with_capacity(display_months.len());
-        for m in &proc_months {
+        for (p_idx, m) in proc_months.iter().enumerate() {
             if let Some(&b) = map.get(m.as_str()) {
                 prior = b;
             }
+            proc_totals[p_idx] += prior;
             if display_set.contains(m.as_str()) {
                 displayed.push(prior);
             }
@@ -769,7 +1235,23 @@ fn net_worth_balances(
         account_rows.push((acct.label.clone(), displayed));
     }
 
-    (display_months, account_rows, totals)
+    // Sort Net Worth accounts by latest balance descending (label ascending tie-breaker).
+    account_rows.sort_by(|a, b| {
+        let a_latest = a.1.last().copied().unwrap_or(0);
+        let b_latest = b.1.last().copied().unwrap_or(0);
+        b_latest.cmp(&a_latest).then_with(|| a.0.cmp(&b.0))
+    });
+
+    // Compute true 12-month trailing average across full history, then slice to display_months.
+    let proc_trailing = trailing_value_averages(&proc_totals, 12);
+    let display_trailing: Vec<i64> = proc_months
+        .iter()
+        .zip(proc_trailing)
+        .filter(|(m, _)| display_set.contains(m.as_str()))
+        .map(|(_, avg)| avg)
+        .collect();
+
+    (display_months, account_rows, totals, display_trailing)
 }
 
 fn net_worth_chart_bars(
@@ -777,16 +1259,12 @@ fn net_worth_chart_bars(
     account_rows: &[(String, Vec<i64>)],
     total_balances: &[i64],
     months: &[String],
+    max_total: i64,
 ) -> (Vec<NetWorthBar>, Vec<LegendItem>) {
     if months.is_empty() || total_balances.is_empty() {
         return (Vec::new(), Vec::new());
     }
-    let max_total = total_balances
-        .iter()
-        .map(|&v| v.max(0))
-        .max()
-        .unwrap_or(1)
-        .max(1);
+    let max_total = max_total.max(1);
 
     if filters.net_worth_view == "total_only" {
         let bars = months
@@ -962,6 +1440,13 @@ fn month_start_offset(current: Date, offset: i32) -> Date {
 
 fn preset_dates(preset: &str, today: Date) -> (String, String) {
     match preset {
+        "last_year_and_ytd" => {
+            let last = last_day_of_month(today.year(), today.month());
+            (
+                format!("{:04}_01_01", today.year() - 1),
+                last.strftime("%Y_%m_%d").to_string(),
+            )
+        }
         "this_month" => current_month_date_range(today),
         "last_month" => {
             let (py, pm) = if today.month() == 1 {
@@ -992,10 +1477,13 @@ fn preset_dates(preset: &str, today: Date) -> (String, String) {
                 last.strftime("%Y_%m_%d").to_string(),
             )
         }
-        "this_year" => (
-            format!("{:04}_01_01", today.year()),
-            format!("{:04}_12_31", today.year()),
-        ),
+        "this_year" => {
+            let last = last_day_of_month(today.year(), today.month());
+            (
+                format!("{:04}_01_01", today.year()),
+                last.strftime("%Y_%m_%d").to_string(),
+            )
+        }
         _ => (String::new(), String::new()),
     }
 }
@@ -1016,5 +1504,5 @@ fn range_label(preset: &str, date_from: &str, date_to: &str) -> String {
         .iter()
         .find(|(v, _)| *v == preset)
         .map(|(_, l)| (*l).to_string())
-        .unwrap_or_else(|| "All time".to_string())
+        .unwrap_or_else(|| "Last year + YTD".to_string())
 }

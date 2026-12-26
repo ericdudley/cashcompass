@@ -3,8 +3,16 @@ import type { Page, Locator } from '@playwright/test';
 export class DashboardPage {
 	constructor(private page: Page) {}
 
-	async goto() {
-		await this.page.goto('/finance/dashboard');
+	async goto(query = '') {
+		await this.page.goto(`/finance/dashboard${query}`);
+	}
+
+	getQuickPresets(): Locator {
+		return this.page.locator('[data-testid="dashboard-quick-presets"]');
+	}
+
+	getActiveFilters(): Locator {
+		return this.page.locator('[data-testid="dashboard-active-filters"]');
 	}
 
 	getSummaryStats(): Locator {

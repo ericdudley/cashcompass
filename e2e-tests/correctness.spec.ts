@@ -101,7 +101,7 @@ test('combined filters survive reload and browser history', async ({ page }) => 
 test('transaction validation is visible and mutations preserve settled filters', async ({ page, request }) => {
   const tp = new TransactionsPage(page);
   await page.goto('/finance/transactions?date_preset=all_time&label=Regression&category_id=1');
-  await expect(page.locator('script[src*="htmx.org"]')).toHaveCount(1);
+  await expect(page.locator('script[src="/static/htmx.min.js"]')).toHaveCount(1);
   await tp.fillCreateForm({ label: 'Regression transaction', amount: '0.00', categoryId: '1' });
   await tp.submitCreate();
   await expect(tp.getCreateError()).toContainText('amount must be non-zero');

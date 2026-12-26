@@ -1,5 +1,5 @@
 use axum::extract::State;
-use axum::http::Uri;
+use axum::http::{HeaderMap, Uri};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -14,7 +14,11 @@ use crate::platform::forms::parse_uri_query;
 use crate::platform::layout::page_layout;
 use crate::AppState;
 
-async fn get_dashboard(State(state): State<AppState>, uri: Uri) -> Result<Response, AppError> {
+async fn get_dashboard(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, AppError> {
     let params = parse_uri_query(&uri);
     let today = local_today();
     let data = state
@@ -25,6 +29,13 @@ async fn get_dashboard(State(state): State<AppState>, uri: Uri) -> Result<Respon
             DashboardMetricsService::build(conn, &params, &accounts, &categories, today)
         })
         .await?;
+
+    let is_htmx_partial = headers.get("hx-request").and_then(|v| v.to_str().ok()) == Some("true")
+        && headers.get("hx-target").and_then(|v| v.to_str().ok()) == Some("dashboard-content");
+
+    if is_htmx_partial {
+        return Ok(Html(dashboard_page(&data).into_string()).into_response());
+    }
 
     let fin_mod = state.registry.get("finance");
     let page = page_layout(

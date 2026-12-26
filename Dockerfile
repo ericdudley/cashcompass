@@ -1,5 +1,13 @@
 # syntax=docker/dockerfile:1
 
+FROM node:22-slim AS css-builder
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci --omit=optional
+COPY src ./src
+COPY static ./static
+RUN npm run build:assets
+
 FROM rust:1-bookworm AS builder
 WORKDIR /build
 
@@ -11,6 +19,8 @@ RUN cargo build --release && rm -rf src
 # Copy actual source, migrations, and static assets (embedded via rust-embed in --release)
 COPY src ./src
 COPY static ./static
+COPY --from=css-builder /build/static/shared/tailwind.css ./static/shared/tailwind.css
+COPY --from=css-builder /build/static/shared/htmx.min.js ./static/shared/htmx.min.js
 RUN touch src/main.rs src/lib.rs && cargo build --release && strip target/release/cashcompass
 
 FROM debian:bookworm-slim AS runtime

@@ -2,7 +2,7 @@ use jiff::civil::Date;
 use rusqlite::Connection;
 
 use crate::modules::finance::models::{
-    AccountMonthBalance, MonthSum, Transaction, TransactionFilter,
+    AccountMonthBalance, ExpenseMonthCategoryTotal, MonthSum, Transaction, TransactionFilter,
 };
 use crate::modules::finance::repository::transaction::{
     NewTransactionRecord, TransactionRepository,
@@ -181,5 +181,16 @@ impl TransactionService {
         account_ids: &[i64],
     ) -> Result<Vec<AccountMonthBalance>, AppError> {
         TransactionRepository::balances_by_month(conn, account_ids)
+    }
+
+    pub fn expense_monthly_by_category(
+        conn: &Connection,
+        f: &TransactionFilter,
+    ) -> Result<Vec<ExpenseMonthCategoryTotal>, AppError> {
+        TransactionRepository::expense_monthly_by_category(conn, f)
+    }
+
+    pub fn expense_sum(conn: &Connection, f: &TransactionFilter) -> Result<i64, AppError> {
+        TransactionRepository::expense_sum(conn, f)
     }
 }

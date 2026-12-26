@@ -1,4 +1,4 @@
-.PHONY: dev build test pw pw-ui check docker push
+.PHONY: css dev build test pw pw-ui check docker push
 
 PUSH_MESSAGE := $(strip $(or $(MESSAGE),$(msg),$(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))))
 
@@ -6,13 +6,16 @@ ifneq (,$(filter push,$(MAKECMDGOALS)))
 $(eval $(PUSH_MESSAGE):;@:)
 endif
 
-dev:
+css:
+	npm run build:assets
+
+dev: css
 	CASHCOMPASS_DEV=true cargo run
 
-build:
+build: css
 	cargo build --release
 
-test:
+test: css
 	cargo test
 	cargo clippy --all-targets -- -D warnings
 	cargo fmt --check

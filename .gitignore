@@ -4,6 +4,8 @@
 # Node / Playwright
 node_modules
 /test-results/
+static/shared/tailwind.css
+static/shared/htmx.min.js
 
 # Local data & SQLite
 /data/

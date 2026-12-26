@@ -4,105 +4,36 @@ use maud::{html, Markup, PreEscaped};
 
 use crate::modules::finance::components::filter_controls::{checklist_filter, ChecklistItem};
 use crate::modules::finance::services::dashboard::{
-    ChartSegment, DashboardViewModel, YearMarker, DATE_PRESETS, NET_WORTH_VIEWS,
+    DashboardViewModel, YAxisTick, YearMarker, DATE_PRESETS, NET_WORTH_VIEWS,
 };
 
-const DASHBOARD_FILTER_SCRIPT: &str = r#"
-(() => {
-  const overlay = document.getElementById('dashboard-filter-overlay');
-  if (!overlay) return;
-  const preset = overlay.querySelector('[data-dashboard-date-preset]');
-  const dateFields = overlay.querySelector('[data-dashboard-date-fields]');
-  const dates = overlay.querySelectorAll('[data-dashboard-custom-date]');
-  const syncDates = () => {
-    const isCustom = preset?.value === 'custom';
-    dateFields?.classList.toggle('hidden', !isCustom);
-    dates.forEach((input) => { input.disabled = !isCustom; });
-  };
-  overlay.addEventListener('click', (event) => {
-    if (event.target === overlay || event.target.classList.contains('cc-dashboard-filter-backdrop')) {
-      overlay.classList.remove('cc-open');
+fn y_axis_grid(ticks: &[YAxisTick], height_cls: &str) -> Markup {
+    if ticks.is_empty() {
+        return html! {};
     }
-  });
-  preset?.addEventListener('change', syncDates);
-  dates.forEach((input) => {
-    input.addEventListener('input', () => {
-      if (preset && preset.value !== 'custom') {
-        preset.value = 'custom';
-        syncDates();
-      }
-    });
-  });
-  syncDates();
-})();
-"#;
+    html! {
+        div aria-hidden="true" class=(format!("cc-chart-y-grid {height_cls}")) {
+            @for tick in ticks {
+                div style=(tick.bottom_style) class="cc-chart-y-tick" {}
+            }
+        }
+    }
+}
 
-const STACKED_BAR_TOOLTIP_SCRIPT: &str = r#"
-(() => {
-  let floatingTooltip = null;
-
-  const hideTooltip = () => {
-    floatingTooltip?.remove();
-    floatingTooltip = null;
-  };
-
-  const showTooltip = (bar) => {
-    const source = bar.querySelector('[data-cc-stacked-tooltip]');
-    if (!source) return;
-
-    hideTooltip();
-    floatingTooltip = source.cloneNode(true);
-    floatingTooltip.hidden = false;
-    floatingTooltip.removeAttribute('data-cc-stacked-tooltip');
-    floatingTooltip.setAttribute('data-cc-floating-tooltip', 'true');
-    Object.assign(floatingTooltip.style, {
-      position: 'fixed',
-      zIndex: '120',
-      display: 'block',
-      minWidth: '12rem',
-      maxWidth: 'min(16rem, calc(100vw - 1rem))',
-      maxHeight: 'calc(100vh - 1rem)',
-      overflowY: 'auto',
-      pointerEvents: 'none',
-    });
-    document.body.appendChild(floatingTooltip);
-
-    const gap = 8;
-    const edge = 8;
-    const barRect = bar.getBoundingClientRect();
-    const tooltipRect = floatingTooltip.getBoundingClientRect();
-    const maxLeft = Math.max(edge, window.innerWidth - tooltipRect.width - edge);
-    const left = Math.min(
-      Math.max(barRect.left + barRect.width / 2 - tooltipRect.width / 2, edge),
-      maxLeft,
-    );
-
-    let top = barRect.top - tooltipRect.height - gap;
-    if (top < edge) top = barRect.bottom + gap;
-    top = Math.min(
-      Math.max(top, edge),
-      Math.max(edge, window.innerHeight - tooltipRect.height - edge),
-    );
-
-    floatingTooltip.style.left = `${left}px`;
-    floatingTooltip.style.top = `${top}px`;
-  };
-
-  document.querySelectorAll('[data-cc-stacked-bar]').forEach((bar) => {
-    bar.addEventListener('mouseenter', () => showTooltip(bar));
-    bar.addEventListener('mouseleave', hideTooltip);
-    bar.addEventListener('focusin', () => showTooltip(bar));
-    bar.addEventListener('focusout', () => {
-      requestAnimationFrame(() => {
-        if (!bar.contains(document.activeElement)) hideTooltip();
-      });
-    });
-  });
-
-  window.addEventListener('resize', hideTooltip);
-  document.addEventListener('scroll', hideTooltip, true);
-})();
-"#;
+fn y_axis_labels(ticks: &[YAxisTick], height_cls: &str) -> Markup {
+    if ticks.is_empty() {
+        return html! {};
+    }
+    html! {
+        div aria-hidden="true" class=(format!("cc-chart-y-labels {height_cls}")) {
+            @for tick in ticks {
+                div style=(tick.bottom_style) class="cc-chart-y-label-row" {
+                    span class="cc-chart-y-label" { (tick.label) }
+                }
+            }
+        }
+    }
+}
 
 fn year_marker_overlay(markers: &[YearMarker], testid: &str, height_cls: &str) -> Markup {
     if markers.is_empty() {
@@ -130,37 +61,6 @@ fn year_marker_overlay(markers: &[YearMarker], testid: &str, height_cls: &str) -
     }
 }
 
-fn stacked_bar_tooltip(
-    month: &str,
-    total: &str,
-    segments: &[ChartSegment],
-    testid: &str,
-) -> Markup {
-    html! {
-        div
-            aria-hidden="true"
-            data-testid=(testid)
-            data-cc-stacked-tooltip="true"
-            hidden
-            class="cc-stacked-bar-tooltip rounded bg-base-300 px-3 py-2 text-xs text-base-content shadow-lg"
-        {
-            div class="mb-1 border-b border-base-300/70 pb-1 text-xs font-semibold text-base-content" {
-                (month)
-            }
-            div data-stacked-bar-label="Total" class="mb-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5" {
-                span class="cc-muted" { "Total" }
-                span class="whitespace-nowrap text-right font-semibold tabular-nums text-base-content" { (total) }
-            }
-            @for seg in segments {
-                div data-stacked-bar-label=(seg.label) class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5" {
-                    span title=(seg.label) class="min-w-0 truncate cc-muted" { (seg.label) }
-                    span class="whitespace-nowrap text-right font-medium tabular-nums text-base-content" { (seg.value_fmt) }
-                }
-            }
-        }
-    }
-}
-
 fn trailing_avg_svg(points: &str, series_kind: &str, testid: &str, height_cls: &str) -> Markup {
     let svg_str = format!(
         r#"<svg viewBox="0 0 100 100" preserveAspectRatio="none" data-testid="{testid}" class="absolute inset-0 {height_cls} w-full text-warning pointer-events-none"><polyline points="{points}" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke" data-series-kind="{series_kind}"></polyline></svg>"#
@@ -173,12 +73,12 @@ fn expense_trailing_average_overlay(data: &DashboardViewModel) -> Markup {
         return html! {};
     }
     html! {
-        div data-testid="expense-trailing-average-points" class="absolute inset-0 h-36 w-full text-warning pointer-events-none z-20" {
+        div data-testid="expense-trailing-average-points" class="absolute inset-0 h-44 w-full text-warning pointer-events-none z-20" {
             (trailing_avg_svg(
                 &data.expense_trailing_avg_points,
                 "expense-trailing-average",
                 "expense-trailing-average-line",
-                "h-36",
+                "h-44",
             ))
             @for (idx, pt) in data.expense_trailing_avg_points.split_whitespace().enumerate() {
                 @if let Some((x, y)) = pt.split_once(',') {
@@ -207,12 +107,12 @@ fn net_worth_trailing_average_overlay(data: &DashboardViewModel) -> Markup {
         return html! {};
     }
     html! {
-        div data-testid="net-worth-trailing-average-points" class="absolute inset-0 h-40 w-full text-warning pointer-events-none z-20" {
+        div data-testid="net-worth-trailing-average-points" class="absolute inset-0 h-48 w-full text-warning pointer-events-none z-20" {
             (trailing_avg_svg(
                 &data.nw_trailing_avg_points,
                 "net-worth-trailing-average",
                 "net-worth-trailing-average-line",
-                "h-40",
+                "h-48",
             ))
             @for (idx, pt) in data.nw_trailing_avg_points.split_whitespace().enumerate() {
                 @if let Some((x, y)) = pt.split_once(',') {
@@ -233,6 +133,14 @@ fn net_worth_trailing_average_overlay(data: &DashboardViewModel) -> Markup {
                 }
             }
         }
+    }
+}
+
+fn delta_text_cls(positive: Option<bool>) -> &'static str {
+    match positive {
+        Some(true) => "text-success",
+        Some(false) => "text-error",
+        None => "cc-muted",
     }
 }
 
@@ -280,6 +188,10 @@ fn dashboard_filters(data: &DashboardViewModel) -> Markup {
             form
                 method="get"
                 action="/finance/dashboard"
+                hx-get="/finance/dashboard"
+                hx-target="#dashboard-content"
+                hx-swap="outerHTML"
+                hx-push-url="true"
                 data-testid="dashboard-filters"
                 class="cc-dashboard-filter-panel cc-glass"
             {
@@ -370,28 +282,88 @@ fn dashboard_filters(data: &DashboardViewModel) -> Markup {
                 div class="cc-dashboard-filter-actions" {
                     input type="hidden" name="expense_account_filter" value="1";
                     input type="hidden" name="net_worth_account_filter" value="1";
-                    a href="/finance/dashboard" class="btn btn-sm btn-ghost" { "Reset" }
+                    a
+                        href="/finance/dashboard"
+                        hx-get="/finance/dashboard"
+                        hx-target="#dashboard-content"
+                        hx-swap="outerHTML"
+                        hx-push-url="true"
+                        class="btn btn-sm btn-ghost"
+                    {
+                        "Reset"
+                    }
                     button type="submit" class="btn btn-sm btn-primary" { "Apply" }
                 }
             }
-            script { (PreEscaped(DASHBOARD_FILTER_SCRIPT)) }
         }
     }
 }
 
 pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
     html! {
-        div class="cc-dashboard flex min-w-0 max-w-full flex-col gap-10" {
-            header class="space-y-2" {
-                div class="flex items-center justify-between gap-4" {
+        div id="dashboard-content" class="cc-dashboard flex min-w-0 max-w-full flex-col gap-8" {
+            header class="space-y-3" {
+                div class="flex flex-wrap items-center justify-between gap-3" {
                     h1 class="cc-page-title text-4xl font-semibold text-base-content" { "Dashboard" }
-                    button
-                        type="button"
-                        data-testid="dashboard-filter-trigger"
-                        onclick="document.getElementById('dashboard-filter-overlay')?.classList.add('cc-open')"
-                        class="btn btn-sm btn-primary"
-                    {
-                        "Filters"
+                    div class="flex flex-wrap items-center gap-2" {
+                        div
+                            data-testid="dashboard-quick-presets"
+                            role="group"
+                            aria-label="Date range presets"
+                            class="join"
+                        {
+                            @for preset in &data.quick_presets {
+                                @let btn_cls = if preset.active {
+                                    "btn btn-sm join-item btn-primary"
+                                } else {
+                                    "btn btn-sm join-item btn-ghost border border-base-300/70"
+                                };
+                                a
+                                    href=(preset.href)
+                                    hx-get=(preset.href)
+                                    hx-target="#dashboard-content"
+                                    hx-swap="outerHTML"
+                                    hx-push-url="true"
+                                    data-dashboard-quick-preset=(preset.value)
+                                    class=(btn_cls)
+                                {
+                                    (preset.label)
+                                }
+                            }
+                        }
+                        button
+                            type="button"
+                            data-testid="dashboard-filter-trigger"
+                            onclick="document.getElementById('dashboard-filter-overlay')?.classList.add('cc-open')"
+                            class="btn btn-sm btn-outline gap-1.5"
+                        {
+                            span { "Filters" }
+                            @if data.active_filter_count > 0 {
+                                span class="badge badge-primary badge-xs" { (data.active_filter_count) }
+                            }
+                        }
+                    }
+                }
+                @if !data.active_filter_chips.is_empty() || data.has_non_default_filters {
+                    div data-testid="dashboard-active-filters" class="flex flex-wrap items-center gap-2 text-xs" {
+                        @for chip in &data.active_filter_chips {
+                            span class="badge badge-ghost badge-sm border border-base-300/70 px-2.5 py-2.5" {
+                                (chip)
+                            }
+                        }
+                        @if data.has_non_default_filters {
+                            a
+                                href="/finance/dashboard"
+                                hx-get="/finance/dashboard"
+                                hx-target="#dashboard-content"
+                                hx-swap="outerHTML"
+                                hx-push-url="true"
+                                data-testid="dashboard-reset-filters"
+                                class="btn btn-xs btn-ghost cc-muted hover:text-base-content"
+                            {
+                                "Reset"
+                            }
+                        }
                     }
                 }
                 (dashboard_filters(data))
@@ -399,42 +371,55 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
             section data-testid="summary-stats" class="grid grid-cols-2 md:grid-cols-4 gap-4" {
                 div data-testid="stat-this-month" class="cc-glass rounded-xl p-4 space-y-1" {
                     p class="text-xs uppercase tracking-wider cc-subtle" { "This Month" }
-                    p class="text-2xl font-semibold text-base-content" { (data.this_month_expenses) }
-                    p class="text-xs cc-muted" { (data.this_month_expenses_projection) }
+                    p class="text-2xl font-semibold tabular-nums text-base-content" { (data.this_month_expenses) }
+                    p class="text-xs tabular-nums cc-muted" { (data.this_month_expenses_projection) }
                 }
                 div data-testid="stat-selected-expenses" class="cc-glass rounded-xl p-4 space-y-1" {
                     p class="text-xs uppercase tracking-wider cc-subtle" { "Selected Expenses" }
-                    p class="text-2xl font-semibold text-base-content" { (data.selected_expenses) }
-                    p class="text-xs cc-muted" { (data.selected_expenses_projection) }
+                    p class="text-2xl font-semibold tabular-nums text-base-content" { (data.selected_expenses) }
+                    p class="text-xs cc-muted" { (data.selected_expenses_subtitle) }
                 }
                 div class="cc-glass rounded-xl p-4 space-y-1" {
                     p class="text-xs uppercase tracking-wider cc-subtle" { "Monthly Avg" }
-                    p class="text-2xl font-semibold text-base-content" { (data.avg_monthly_expenses) }
-                    p class="text-xs cc-muted" { (data.avg_monthly_expenses_projection) }
+                    p class="text-2xl font-semibold tabular-nums text-base-content" { (data.avg_monthly_expenses) }
+                    p class="text-xs tabular-nums cc-muted" { (data.avg_monthly_expenses_projection) }
                 }
-                div class="cc-glass rounded-xl p-4 space-y-1" {
+                div data-testid="stat-net-worth" class="cc-glass rounded-xl p-4 space-y-1" {
                     p class="text-xs uppercase tracking-wider cc-subtle" { "Net Worth" }
-                    p class="text-2xl font-semibold text-base-content" { (data.current_net_worth) }
+                    p class="text-2xl font-semibold tabular-nums text-base-content" { (data.current_net_worth) }
+                    @if !data.net_worth_mom_subtitle.is_empty() {
+                        p class=(format!("text-xs tabular-nums {}", delta_text_cls(data.net_worth_mom_positive))) {
+                            (data.net_worth_mom_subtitle)
+                        }
+                    }
                 }
             }
             section data-testid="expenses-section" class="min-w-0 space-y-4" {
-                h2 class="text-xl font-semibold text-base-content" { "Expenses" }
+                div class="flex items-baseline justify-between gap-2" {
+                    h2 class="text-xl font-semibold text-base-content" { "Expenses" }
+                    span class="text-xs cc-muted" { (data.filters.range_label) }
+                }
                 @if !data.expense_bars.is_empty() {
                     div class="cc-chart-card cc-glass min-w-0 rounded-xl p-4" {
+                        script type="application/json" data-cc-chart-tooltips="expense" {
+                            (PreEscaped(&data.expense_tooltips_json))
+                        }
                         div data-testid="expense-chart-scroll" class="cc-chart-scroll" {
                             div style=(data.expense_chart_width_style) class="cc-chart-canvas" {
                                 div class="relative" {
-                                    (year_marker_overlay(&data.expense_year_markers, "expense-year-markers", "h-36"))
-                                    div class="relative z-10 flex items-end gap-1 h-36" {
-                                        @for bar in &data.expense_bars {
+                                    (y_axis_grid(&data.expense_y_ticks, "h-44"))
+                                    (year_marker_overlay(&data.expense_year_markers, "expense-year-markers", "h-44"))
+                                    div class="relative z-10 flex items-end gap-1 h-44" {
+                                        @for (idx, bar) in data.expense_bars.iter().enumerate() {
                                             div
                                                 tabindex="0"
                                                 aria-label=(format!("{} expenses {}", bar.month, bar.amt_fmt))
                                                 data-expense-total=(bar.amt_fmt)
                                                 data-cc-stacked-bar="true"
+                                                data-cc-tooltip-chart="expense"
+                                                data-cc-tooltip-index=(idx)
                                                 class="group flex-1 flex flex-col items-end justify-end relative h-full focus:outline-none"
                                             {
-                                                (stacked_bar_tooltip(&bar.month, &bar.amt_fmt, &bar.segments, "expense-month-tooltip"))
                                                 span
                                                     title=(bar.amt_fmt)
                                                     style=(bar.total_position_style)
@@ -458,6 +443,7 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
                                         }
                                     }
                                     (expense_trailing_average_overlay(data))
+                                    (y_axis_labels(&data.expense_y_ticks, "h-44"))
                                 }
                                 div class="flex gap-1 mt-1" {
                                     @for m in &data.expense_months {
@@ -469,12 +455,14 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
                         div class="mt-3 flex flex-wrap items-center gap-3" {
                             @for item in &data.expense_chart_legend {
                                 div class="flex items-center gap-2" {
-                                    span class="inline-block h-2 w-5 rounded" style=(format!("background:{}", item.color)) {}
+                                    span class="inline-block h-2 w-4 rounded" style=(format!("background:{}", item.color)) {}
                                     span class="text-xs cc-muted" { (item.label) }
                                 }
                             }
-                            span class="inline-block h-0.5 w-6 rounded bg-warning" {}
-                            span class="text-xs cc-muted" { "12-month avg" }
+                            div class="flex items-center gap-2" {
+                                span class="inline-block h-0.5 w-6 rounded bg-warning" {}
+                                span class="text-xs cc-muted" { "12-month avg" }
+                            }
                         }
                     }
                 } @else {
@@ -483,26 +471,46 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
                     }
                 }
                 @if !data.cat_month_rows.is_empty() {
-                    div class="cc-glass overflow-x-auto rounded-xl" {
-                        table class="table w-full text-sm" {
+                    div data-testid="expense-category-table" class="cc-glass cc-matrix-scroll rounded-xl" {
+                        table class="table table-sm cc-matrix-table text-sm" {
                             thead {
-                                tr class="border-b border-base-300" {
-                                    th class="px-4 py-2 text-left font-medium cc-muted" { "Category" }
+                                tr {
+                                    th class="cc-col-sticky-left px-4 py-2.5 text-left font-medium cc-muted" { "Category" }
                                     @for m in &data.cat_months {
-                                        th class="px-3 py-2 text-right font-medium cc-muted" { (m) }
+                                        th class="px-3 py-2.5 text-right font-medium cc-muted" { (m) }
                                     }
-                                    th class="px-4 py-2 text-right font-medium cc-muted" { "Total" }
+                                    th class="px-3 py-2.5 text-right font-medium cc-muted" { "Avg/mo" }
+                                    th class="cc-col-sticky-right px-4 py-2.5 text-right font-medium text-base-content" { "Total" }
                                 }
                             }
                             tbody {
                                 @for row in &data.cat_month_rows {
-                                    tr class="border-b border-base-300/70 hover:bg-base-200/60" {
-                                        td class="px-4 py-2 text-base-content" { (row.category) }
+                                    tr {
+                                        td title=(row.category) class="cc-col-sticky-left px-4 py-2 font-medium text-base-content" {
+                                            a
+                                                href=(row.drilldown_href)
+                                                data-testid="category-drilldown-link"
+                                                class="hover:text-primary hover:underline"
+                                            {
+                                                (row.category)
+                                            }
+                                        }
                                         @for t in &row.totals {
                                             td class="px-3 py-2 text-right cc-muted" { (t) }
                                         }
-                                        td class="px-4 py-2 text-right font-medium text-base-content" { (row.total) }
+                                        td class="px-3 py-2 text-right cc-muted" { (row.avg) }
+                                        td class="cc-col-sticky-right px-4 py-2 text-right font-medium text-base-content" { (row.total) }
                                     }
+                                }
+                            }
+                            tfoot {
+                                tr data-testid="expense-category-total-row" {
+                                    td class="cc-col-sticky-left px-4 py-2.5 text-left text-base-content" { "Total" }
+                                    @for t in &data.cat_footer_totals {
+                                        td class="px-3 py-2.5 text-right text-base-content" { (t) }
+                                    }
+                                    td class="px-3 py-2.5 text-right text-base-content" { (data.cat_footer_avg) }
+                                    td class="cc-col-sticky-right px-4 py-2.5 text-right text-base-content" { (data.cat_footer_total) }
                                 }
                             }
                         }
@@ -510,23 +518,31 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
                 }
             }
             section data-testid="net-worth-section" class="min-w-0 space-y-4" {
-                h2 class="text-xl font-semibold text-base-content" { "Net Worth" }
+                div class="flex items-baseline justify-between gap-2" {
+                    h2 class="text-xl font-semibold text-base-content" { "Net Worth" }
+                    span class="text-xs cc-muted" { (data.filters.range_label) }
+                }
                 @if !data.nw_chart_bars.is_empty() {
                     div data-testid="net-worth-chart" class="cc-chart-card cc-glass min-w-0 rounded-xl p-4" {
+                        script type="application/json" data-cc-chart-tooltips="net-worth" {
+                            (PreEscaped(&data.nw_tooltips_json))
+                        }
                         div data-testid="net-worth-chart-scroll" class="cc-chart-scroll" {
                             div style=(data.nw_chart_width_style) class="cc-chart-canvas" {
                                 div class="relative" {
-                                    (year_marker_overlay(&data.nw_year_markers, "net-worth-year-markers", "h-40"))
-                                    div class="relative z-10 flex items-end gap-1 h-40" {
-                                        @for bar in &data.nw_chart_bars {
+                                    (y_axis_grid(&data.nw_y_ticks, "h-48"))
+                                    (year_marker_overlay(&data.nw_year_markers, "net-worth-year-markers", "h-48"))
+                                    div class="relative z-10 flex items-end gap-1 h-48" {
+                                        @for (idx, bar) in data.nw_chart_bars.iter().enumerate() {
                                             div
                                                 data-nw-total=(bar.total_fmt)
                                                 data-cc-stacked-bar="true"
+                                                data-cc-tooltip-chart="net-worth"
+                                                data-cc-tooltip-index=(idx)
                                                 tabindex="0"
                                                 aria-label=(format!("{} total net worth {}", bar.month, bar.total_fmt))
-                                                class="group relative flex-1 flex flex-col items-end justify-end h-40 min-w-6 focus:outline-none"
+                                                class="group relative flex-1 flex flex-col items-end justify-end h-48 min-w-6 focus:outline-none"
                                             {
-                                                (stacked_bar_tooltip(&bar.month, &bar.total_fmt, &bar.segments, "net-worth-month-tooltip"))
                                                 span
                                                     title=(bar.total_fmt)
                                                     style=(bar.total_position_style)
@@ -550,6 +566,7 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
                                         }
                                     }
                                     (net_worth_trailing_average_overlay(data))
+                                    (y_axis_labels(&data.nw_y_ticks, "h-48"))
                                 }
                                 div class="flex gap-1 mt-1" {
                                     @for bar in &data.nw_chart_bars {
@@ -558,10 +575,10 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
                                 }
                             }
                         }
-                        div class="flex flex-wrap gap-4 mt-2" {
+                        div class="flex flex-wrap gap-4 mt-3" {
                             @for item in &data.nw_chart_legend {
                                 div class="flex items-center gap-1.5" {
-                                    span class="inline-block h-2 w-5 rounded" style=(format!("background:{}", item.color)) {}
+                                    span class="inline-block h-2 w-4 rounded" style=(format!("background:{}", item.color)) {}
                                     span class="text-xs cc-muted" { (item.label) }
                                 }
                             }
@@ -575,23 +592,38 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
                     }
                 }
                 @if !data.nw_table_rows.is_empty() {
-                    div data-testid="net-worth-table" class="cc-glass overflow-x-auto rounded-xl" {
-                        table class="table w-full text-sm" {
+                    div data-testid="net-worth-table" class="cc-glass cc-matrix-scroll rounded-xl" {
+                        table class="table table-sm cc-matrix-table text-sm" {
                             thead {
-                                tr class="border-b border-base-300" {
-                                    th class="px-4 py-2 text-left font-medium cc-muted" { "Account" }
-                                    @for m in &data.nw_months {
-                                        th class="px-3 py-2 text-right font-medium cc-muted" { (m) }
+                                tr {
+                                    th class="cc-col-sticky-left px-4 py-2.5 text-left font-medium cc-muted" { "Account" }
+                                    @for m in &data.nw_table_months {
+                                        th class="px-3 py-2.5 text-right font-medium cc-muted" { (m) }
                                     }
+                                    th class="cc-col-sticky-right px-4 py-2.5 text-right font-medium text-base-content" { "MoM Δ" }
                                 }
                             }
                             tbody {
                                 @for row in &data.nw_table_rows {
-                                    tr class="border-b border-base-300/70 hover:bg-base-200/60" {
-                                        td class="px-4 py-2 text-base-content" { (row.label) }
+                                    tr {
+                                        td title=(row.label) class="cc-col-sticky-left px-4 py-2 font-medium text-base-content" { (row.label) }
                                         @for bal in &row.balances {
                                             td class="px-3 py-2 text-right cc-muted" { (bal) }
                                         }
+                                        td class=(format!("cc-col-sticky-right px-4 py-2 text-right font-medium {}", delta_text_cls(row.mom_positive))) {
+                                            (row.mom_delta)
+                                        }
+                                    }
+                                }
+                            }
+                            tfoot {
+                                tr data-testid="net-worth-total-row" {
+                                    td class="cc-col-sticky-left px-4 py-2.5 text-left text-base-content" { "Total Net Worth" }
+                                    @for bal in &data.nw_footer_balances {
+                                        td class="px-3 py-2.5 text-right text-base-content" { (bal) }
+                                    }
+                                    td class=(format!("cc-col-sticky-right px-4 py-2.5 text-right {}", delta_text_cls(data.nw_footer_mom_positive))) {
+                                        (data.nw_footer_mom_delta)
                                     }
                                 }
                             }
@@ -603,7 +635,6 @@ pub fn dashboard_page(data: &DashboardViewModel) -> Markup {
                     }
                 }
             }
-            script { (PreEscaped(STACKED_BAR_TOOLTIP_SCRIPT)) }
         }
     }
 }

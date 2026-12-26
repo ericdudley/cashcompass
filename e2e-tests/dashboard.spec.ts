@@ -241,7 +241,7 @@ test('expense chart shows hoverable trailing average points and year markers', a
 	expect(response.ok()).toBeTruthy();
 
 	const dp = new DashboardPage(page);
-	await dp.goto();
+	await dp.goto('?date_preset=all_time');
 
 	await expect(dp.getExpenseTrailingAverageLine()).toBeVisible();
 	await expect(dp.getExpenseYearMarkers()).toContainText('2027');
@@ -330,7 +330,7 @@ test('dashboard renders imported net worth history as stacked bars', async ({ pa
 	expect(response.ok()).toBeTruthy();
 
 	const dp = new DashboardPage(page);
-	await dp.goto();
+	await dp.goto('?date_preset=all_time');
 
 	await expect(dp.getNetWorthSection()).toBeVisible();
 	await expect(dp.getNetWorthChart()).toBeVisible();
@@ -439,7 +439,7 @@ test('long dashboard histories scroll inside charts, not the page', async ({ pag
 	expect(response.ok()).toBeTruthy();
 
 	const dp = new DashboardPage(page);
-	await dp.goto();
+	await dp.goto('?date_preset=all_time');
 
 	const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 	expect(pageOverflow).toBeLessThanOrEqual(1);
@@ -451,6 +451,10 @@ test('long dashboard histories scroll inside charts, not the page', async ({ pag
 		);
 		expect(hasInternalScroll).toBeTruthy();
 
+		// Wide charts auto-scroll to the latest month on the right
+		const scrolledRight = await chartScroll.evaluate((el) => el.scrollLeft > 0);
+		expect(scrolledRight).toBeTruthy();
+
 		const dimensions = await chartScroll.evaluate((el) => {
 			const card = el.closest('.cc-chart-card');
 			return {
@@ -460,4 +464,139 @@ test('long dashboard histories scroll inside charts, not the page', async ({ pag
 		});
 		expect(dimensions.scrollRight).toBeLessThanOrEqual(dimensions.cardRight + 1);
 	}
+});
+
+test('inline quick date presets swap dashboard via HTMX and show reset', async ({ page }) => {
+	const dp = new DashboardPage(page);
+	await dp.goto();
+
+	await expect(dp.getQuickPresets()).toBeVisible();
+	await expect(dp.getQuickPresets().locator('[data-dashboard-quick-preset="last_year_and_ytd"]')).toHaveClass(/btn-primary/);
+
+	await dp.getQuickPresets().locator('[data-dashboard-quick-preset="all_time"]').click();
+	await expect(page).toHaveURL(/date_preset=all_time/);
+	await expect(dp.getQuickPresets().locator('[data-dashboard-quick-preset="all_time"]')).toHaveClass(/btn-primary/);
+	await expect(dp.getActiveFilters().locator('[data-testid="dashboard-reset-filters"]')).toBeVisible();
+
+	await dp.getActiveFilters().locator('[data-testid="dashboard-reset-filters"]').click();
+	await expect(page).toHaveURL(/\/finance\/dashboard$/);
+	await expect(dp.getQuickPresets().locator('[data-dashboard-quick-preset="last_year_and_ytd"]')).toHaveClass(/btn-primary/);
+});
+
+test('sticky matrix tables order newest months first and include total footers', async ({ page, request }) => {
+	const response = await request.post('/finance/settings/import/backup', {
+		multipart: {
+			file: {
+				name: 'matrix-tables.json',
+				mimeType: 'application/json',
+				buffer: Buffer.from(JSON.stringify({
+					format: 'cashcompass.backup',
+					version: 1,
+					exported_at: '2026-04-15T12:00:00Z',
+					app: { name: 'CashCompass' },
+					schema: { entities: ['accounts', 'categories', 'transactions'] },
+					accounts: [
+						{
+							id: 'acct_card',
+							legacy_numeric_id: 10,
+							label: 'Card',
+							account_type: 'expenses',
+							is_archived: false,
+							created_at: '2026-01-01T00:00:00Z',
+							updated_at: '2026-04-01T00:00:00Z'
+						},
+						{
+							id: 'acct_savings',
+							legacy_numeric_id: 11,
+							label: 'Savings',
+							account_type: 'net_worth',
+							is_archived: false,
+							created_at: '2026-01-01T00:00:00Z',
+							updated_at: '2026-04-01T00:00:00Z'
+						}
+					],
+					categories: [
+						{
+							id: 'cat_food',
+							legacy_numeric_id: 20,
+							label: 'Food',
+							created_at: '2026-01-01T00:00:00Z',
+							updated_at: '2026-04-01T00:00:00Z'
+						}
+					],
+					transactions: [
+						{
+							id: 'txn_exp_1',
+							legacy_numeric_id: 30,
+							occurred_at: '2026-02-10',
+							amount_cents: -10000,
+							label: 'Feb food',
+							account_id: 'acct_card',
+							category_id: 'cat_food',
+							created_at: '2026-02-10T00:00:00Z',
+							updated_at: '2026-02-10T00:00:00Z'
+						},
+						{
+							id: 'txn_exp_2',
+							legacy_numeric_id: 31,
+							occurred_at: '2026-03-10',
+							amount_cents: -20000,
+							label: 'Mar food',
+							account_id: 'acct_card',
+							category_id: 'cat_food',
+							created_at: '2026-03-10T00:00:00Z',
+							updated_at: '2026-03-10T00:00:00Z'
+						},
+						{
+							id: 'txn_nw_1',
+							legacy_numeric_id: 32,
+							occurred_at: '2026-02-15',
+							amount_cents: 100000,
+							label: 'Feb balance',
+							account_id: 'acct_savings',
+							category_id: null,
+							created_at: '2026-02-15T00:00:00Z',
+							updated_at: '2026-02-15T00:00:00Z'
+						},
+						{
+							id: 'txn_nw_2',
+							legacy_numeric_id: 33,
+							occurred_at: '2026-03-15',
+							amount_cents: 25000,
+							label: 'Mar growth',
+							account_id: 'acct_savings',
+							category_id: null,
+							created_at: '2026-03-15T00:00:00Z',
+							updated_at: '2026-03-15T00:00:00Z'
+						}
+					]
+				}))
+			}
+		}
+	});
+	expect(response.ok()).toBeTruthy();
+
+	const dp = new DashboardPage(page);
+	await dp.goto('?date_preset=all_time');
+
+	const catTable = dp.getCategoryTable();
+	await expect(catTable).toBeVisible();
+	await expect(catTable.locator('thead th').nth(1)).toContainText("Mar '26");
+	await expect(catTable.locator('thead th').nth(2)).toContainText("Feb '26");
+	await expect(catTable.locator('tfoot [data-testid="expense-category-total-row"]')).toContainText('Total');
+
+	const firstCatSticky = catTable.locator('thead th.cc-col-sticky-left');
+	await expect.poll(() => firstCatSticky.evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
+
+	const nwTable = dp.getNetWorthTable();
+	await expect(nwTable).toBeVisible();
+	await expect(nwTable.locator('thead th').nth(1)).toContainText("Mar '26");
+	await expect(nwTable.locator('thead th').nth(2)).toContainText("Feb '26");
+	await expect(nwTable.locator('tfoot [data-testid="net-worth-total-row"]')).toContainText('Total Net Worth');
+	await expect(nwTable.locator('tfoot [data-testid="net-worth-total-row"]')).toContainText('+$250.00');
+	await expect(nwTable.locator('thead th.cc-col-sticky-right')).toContainText('MoM');
+
+	// Clicking a category name drills down into /finance/transactions filtered by that category
+	await catTable.locator('[data-testid="category-drilldown-link"]').first().click();
+	await expect(page).toHaveURL(/\/finance\/transactions\?account_type=expenses&category_id=/);
 });

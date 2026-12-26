@@ -87,7 +87,12 @@ pub fn module_descriptor() -> ModuleDescriptor {
             },
         ],
         styles: vec!["finance.css"],
-        scripts: vec!["budget.js", "transaction-filters.js", "transaction-form.js"],
+        scripts: vec![
+            "dashboard.js",
+            "budget.js",
+            "transaction-filters.js",
+            "transaction-form.js",
+        ],
         badge: "",
     }
 }
